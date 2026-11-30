@@ -319,6 +319,64 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     expect(screen.getByText('Dr Siti')).toBeInTheDocument();
   });
 
+  it('shows remaining unassigned in-service days per member in Individual Member Shift Tally', () => {
+    const partialStaff: StaffRosterIdentity[] = [
+      {
+        id: 1,
+        staffCode: 'MO-01',
+        rosterName: 'Dr Afif',
+        displayName: 'Dr Muhammad Afif',
+        staffGroup: 'Medical Officer',
+        active: true,
+      },
+      {
+        id: 2,
+        staffCode: 'MO-02',
+        rosterName: 'Dr Siti',
+        displayName: 'Dr Siti Aminah',
+        staffGroup: 'Medical Officer',
+        active: true,
+      },
+      {
+        id: 3,
+        staffCode: 'MO-03',
+        rosterName: 'Dr Tan',
+        displayName: 'Dr Tan Wei',
+        staffGroup: 'Medical Officer',
+        active: true,
+        startDate: '2027-01-02',
+        endDate: '2027-01-03',
+      },
+    ];
+
+    render(
+      <RosterTallyTables
+        periodDates={periodDates}
+        staffList={partialStaff}
+        assignments={[{ staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM' }]}
+        requests={[{ staff_id: 1, date: '2027-01-02', request: 'AL' }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Individual Member Shift Tally/i }));
+
+    const header = screen.getByRole('columnheader', { name: 'Unassigned' });
+    const headers = Array.from(header.closest('tr')?.querySelectorAll('th') ?? []);
+    const unassignedIdx = headers.indexOf(header as HTMLTableCellElement);
+    expect(unassignedIdx).toBeGreaterThan(-1);
+
+    const afifCells = screen.getByText('Dr Afif').closest('tr')?.querySelectorAll('td');
+    const sitiCells = screen.getByText('Dr Siti').closest('tr')?.querySelectorAll('td');
+    const tanCells = screen.getByText('Dr Tan').closest('tr')?.querySelectorAll('td');
+
+    // 3-day period: 1 assignment + 1 unassigned request = 1 unassigned day left
+    expect(afifCells?.[unassignedIdx]).toHaveTextContent('1');
+    // 3-day period: 0 assignments/requests = 3 unassigned days
+    expect(sitiCells?.[unassignedIdx]).toHaveTextContent('3');
+    // 2 in-service days (Jan 2–3), 0 assignments = 2 unassigned days
+    expect(tanCells?.[unassignedIdx]).toHaveTextContent('2');
+  });
+
   it('shows OH-Clinical OH shifts in MO AM column and excludes OH-Non-Clinical in RosterCalendarView', () => {
     const mixedStaff: StaffRosterIdentity[] = [
       {

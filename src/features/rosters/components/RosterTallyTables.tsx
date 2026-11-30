@@ -11,7 +11,12 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { type SharedTallyThresholds, useAppUiState } from '@/shared/ui';
-import { getMoWorkMode, type Assignment, type StaffRosterIdentity } from '../domain/types';
+import {
+  getMoWorkMode,
+  isStaffInServiceOnDate,
+  type Assignment,
+  type StaffRosterIdentity,
+} from '../domain/types';
 
 export type TallyThresholds = SharedTallyThresholds;
 
@@ -82,6 +87,8 @@ export function RosterTallyTables({
     dailyTally.set(date, { am: 0, pm: 0, night: 0, pn: 0, leave: 0, empty: staffList.length });
   }
 
+  const periodDateSet = new Set(periodDates);
+
   const memberTally = new Map<
     number,
     {
@@ -93,9 +100,16 @@ export function RosterTallyTables({
       goff: number;
       leave: number;
       totalWorked: number;
+      unassigned: number;
     }
   >();
   for (const staff of staffList) {
+    let inServiceDays = 0;
+    for (const date of periodDates) {
+      if (isStaffInServiceOnDate(staff, date)) {
+        inServiceDays += 1;
+      }
+    }
     memberTally.set(staff.id, {
       am: 0,
       pm: 0,
@@ -105,6 +119,7 @@ export function RosterTallyTables({
       goff: 0,
       leave: 0,
       totalWorked: 0,
+      unassigned: inServiceDays,
     });
   }
 
@@ -139,11 +154,27 @@ export function RosterTallyTables({
     });
   }
 
+  const countedMemberDateKeys = new Set<string>();
+
   for (const a of effectiveEntries) {
     const code = cleanShiftCode(a.shiftCode);
     const day = dailyTally.get(a.dutyDate);
     const mem = memberTally.get(a.staffId);
-    const workMode = getMoWorkMode(staffById.get(a.staffId)?.staffGroup);
+    const staff = staffById.get(a.staffId);
+    const workMode = getMoWorkMode(staff?.staffGroup);
+
+    const cellKey = `${a.staffId}:${a.dutyDate}`;
+    if (
+      mem &&
+      staff &&
+      code &&
+      periodDateSet.has(a.dutyDate) &&
+      !countedMemberDateKeys.has(cellKey) &&
+      isStaffInServiceOnDate(staff, a.dutyDate)
+    ) {
+      countedMemberDateKeys.add(cellKey);
+      mem.unassigned = Math.max(0, mem.unassigned - 1);
+    }
 
     if (workMode === 'oh_non_clinical') {
       if (day && code) day.empty = Math.max(0, day.empty - 1);
@@ -579,6 +610,12 @@ export function RosterTallyTables({
                     GOFF
                   </th>
                   <th className="px-2 py-2 text-[#BE123C]">Leaves</th>
+                  <th
+                    className="px-2 py-2 text-[#D97706]"
+                    title="Remaining unassigned in-service days in this period"
+                  >
+                    Unassigned
+                  </th>
                   <th className="px-3 py-2">Guidance Status</th>
                 </tr>
               </thead>
@@ -593,6 +630,7 @@ export function RosterTallyTables({
                     goff: 0,
                     leave: 0,
                     totalWorked: 0,
+                    unassigned: periodDates.length,
                   };
                   const isHighNight = stats.night >= 7;
                   const isLowWorked = stats.totalWorked > 0 && stats.totalWorked < 15;
@@ -750,6 +788,15 @@ export function RosterTallyTables({
                       </td>
                       <td className="px-2 py-2 font-bold text-[#BE123C] tabular-nums">
                         {stats.leave}
+                      </td>
+                      <td
+                        className={`px-2 py-2 tabular-nums ${
+                          stats.unassigned > 0
+                            ? 'bg-[#FFFBEB] font-extrabold text-[#D97706]'
+                            : 'font-bold text-[#A8A29E]'
+                        }`}
+                      >
+                        {stats.unassigned}
                       </td>
                       <td className="px-3 py-2">
                         {isHighNight ? (
