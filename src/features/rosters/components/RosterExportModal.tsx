@@ -34,6 +34,7 @@ export interface RosterExportModalProps {
   shiftDefinitions: readonly ShiftDefinitionRow[];
   epAssignments?: readonly EpAssignmentRow[];
   holidays?: readonly PublicHolidayEntry[];
+  allowMoOnlyLayout?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -64,6 +65,7 @@ export function RosterExportModal({
   shiftDefinitions,
   epAssignments = [],
   holidays = [],
+  allowMoOnlyLayout = true,
 }: RosterExportModalProps) {
   const monthIdx = parseInt(periodMonth, 10) - 1;
   const monthName = MONTH_NAMES[monthIdx] ?? periodMonth;
@@ -106,7 +108,9 @@ export function RosterExportModal({
 
   const [rosterType, setRosterType] = useState<
     'MO ROSTER' | 'MO & EP ROSTER' | 'EP ROSTER' | 'EP+ ROSTER'
-  >('MO ROSTER');
+  >(allowMoOnlyLayout ? 'MO ROSTER' : 'MO & EP ROSTER');
+  const effectiveRosterType =
+    !allowMoOnlyLayout && rosterType === 'MO ROSTER' ? 'MO & EP ROSTER' : rosterType;
   const [mainTitle, setMainTitle] = useState(
     'HOSPITAL SULTAN ABDUL AZIZ SHAH (HSAAS) — EMERGENCY MEDICINE DEPARTMENT',
   );
@@ -272,7 +276,7 @@ export function RosterExportModal({
 
       openLiveRosterPdfExport({
         mainTitle,
-        rosterType,
+        rosterType: effectiveRosterType,
         monthYear,
         version,
         notes,
@@ -311,7 +315,7 @@ export function RosterExportModal({
         assignmentCount: assignments.length,
       };
 
-      if (rosterType === 'MO ROSTER') {
+      if (effectiveRosterType === 'MO ROSTER') {
         const { pdfBytes, fileName } = await generateRosterPdf({
           period: {
             year: periodYear,
@@ -422,29 +426,31 @@ export function RosterExportModal({
             Roster Document Layout
           </label>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={() => setRosterType('MO ROSTER')}
-              className={`flex items-start gap-3 rounded-2xl border p-3 text-left transition-all cursor-pointer ${
-                rosterType === 'MO ROSTER'
-                  ? 'border-[#0F766E] bg-[#F0FDFA] text-[#18181B] ring-2 ring-[#0F766E]'
-                  : 'border-[#E7E5E4] bg-white hover:bg-[#FAF8F5]'
-              }`}
-            >
-              <FileSpreadsheet className="h-5 w-5 text-[#0F766E] shrink-0 mt-0.5" />
-              <div>
-                <div className="text-xs font-extrabold">MO Roster</div>
-                <div className="text-[11px] text-[#78716C] leading-tight mt-0.5">
-                  Table view in Landscape A4 · 31-day MO matrix, holidays &amp; sign-off blocks.
+            {allowMoOnlyLayout ? (
+              <button
+                type="button"
+                onClick={() => setRosterType('MO ROSTER')}
+                className={`flex items-start gap-3 rounded-2xl border p-3 text-left transition-all cursor-pointer ${
+                  effectiveRosterType === 'MO ROSTER'
+                    ? 'border-[#0F766E] bg-[#F0FDFA] text-[#18181B] ring-2 ring-[#0F766E]'
+                    : 'border-[#E7E5E4] bg-white hover:bg-[#FAF8F5]'
+                }`}
+              >
+                <FileSpreadsheet className="h-5 w-5 text-[#0F766E] shrink-0 mt-0.5" />
+                <div>
+                  <div className="text-xs font-extrabold">MO Roster</div>
+                  <div className="text-[11px] text-[#78716C] leading-tight mt-0.5">
+                    Table view in Landscape A4 · 31-day MO matrix, holidays &amp; sign-off blocks.
+                  </div>
                 </div>
-              </div>
-            </button>
+              </button>
+            ) : null}
 
             <button
               type="button"
               onClick={() => setRosterType('MO & EP ROSTER')}
               className={`flex items-start gap-3 rounded-2xl border p-3 text-left transition-all cursor-pointer ${
-                rosterType === 'MO & EP ROSTER'
+                effectiveRosterType === 'MO & EP ROSTER'
                   ? 'border-[#0F766E] bg-[#F0FDFA] text-[#18181B] ring-2 ring-[#0F766E]'
                   : 'border-[#E7E5E4] bg-white hover:bg-[#FAF8F5]'
               }`}

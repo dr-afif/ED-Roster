@@ -1,10 +1,28 @@
 import { useState } from 'react';
-import { ChevronDown, ChevronRight, Settings2, SlidersHorizontal, Users } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Pencil,
+  Settings2,
+  SlidersHorizontal,
+  Users,
+  X,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { type SharedTallyThresholds, useAppUiState } from '@/shared/ui';
 import { getMoWorkMode, type Assignment, type StaffRosterIdentity } from '../domain/types';
 
 export type TallyThresholds = SharedTallyThresholds;
+
+export interface MemberGoffSummary {
+  baseline: number;
+  autoBaseline: number;
+  isManualBaseline: boolean;
+  earnedThisMonth: number;
+  usedThisMonth: number;
+  balance: number;
+}
 
 interface RosterTallyTablesProps {
   periodDates: readonly string[];
@@ -15,6 +33,10 @@ interface RosterTallyTablesProps {
     date: string;
     request: string;
   }>;
+  goffByStaff?: ReadonlyMap<number, MemberGoffSummary>;
+  previousMonthLabel?: string;
+  onSaveGoffBaseline?: (staffId: number, amount: number) => void;
+  isSavingGoffBaseline?: boolean;
 }
 
 function cleanShiftCode(raw?: string): string {
@@ -29,6 +51,10 @@ export function RosterTallyTables({
   staffList,
   assignments,
   requests = [],
+  goffByStaff,
+  previousMonthLabel,
+  onSaveGoffBaseline,
+  isSavingGoffBaseline = false,
 }: RosterTallyTablesProps) {
   const { tallyThresholds, setTallyThresholds, showToast } = useAppUiState();
   const [prevTallyThresholds, setPrevTallyThresholds] =
@@ -37,6 +63,8 @@ export function RosterTallyTables({
   const [isDirty, setIsDirty] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showMemberTally, setShowMemberTally] = useState(false);
+  const [editingGoffStaffId, setEditingGoffStaffId] = useState<number | null>(null);
+  const [editingGoffValue, setEditingGoffValue] = useState<string>('0');
 
   if (prevTallyThresholds !== tallyThresholds) {
     setPrevTallyThresholds(tallyThresholds);
@@ -532,7 +560,24 @@ export function RosterTallyTables({
                     <span className="sr-only">Total</span>Worked
                   </th>
                   <th className="px-2 py-2 text-[#15803D]">OFF</th>
-                  <th className="px-2 py-2 text-[#6D28D9]">GOFF</th>
+                  {goffByStaff ? (
+                    <th
+                      className="px-2 py-2 text-[#57534E]"
+                      title={
+                        previousMonthLabel
+                          ? `Carry-forward GOFF baseline from ${previousMonthLabel} (click any value to adjust)`
+                          : 'Carry-forward GOFF baseline (click any value to adjust)'
+                      }
+                    >
+                      GOFF Base
+                    </th>
+                  ) : null}
+                  <th
+                    className="px-2 py-2 text-[#6D28D9]"
+                    title="Realtime GOFF balance (Baseline + Earned this month - Used this month)"
+                  >
+                    GOFF
+                  </th>
                   <th className="px-2 py-2 text-[#BE123C]">Leaves</th>
                   <th className="px-3 py-2">Guidance Status</th>
                 </tr>
@@ -582,8 +627,126 @@ export function RosterTallyTables({
                       <td className="px-2 py-2 font-bold text-[#15803D] tabular-nums">
                         {stats.off}
                       </td>
+                      {goffByStaff ? (
+                        <td className="px-2 py-1.5 tabular-nums">
+                          {(() => {
+                            const g = goffByStaff.get(staff.id) ?? {
+                              baseline: 0,
+                              autoBaseline: 0,
+                              isManualBaseline: false,
+                              earnedThisMonth: 0,
+                              usedThisMonth: stats.goff,
+                              balance: -stats.goff,
+                            };
+                            if (editingGoffStaffId === staff.id && onSaveGoffBaseline) {
+                              return (
+                                <div className="inline-flex items-center gap-1">
+                                  <input
+                                    type="number"
+                                    value={editingGoffValue}
+                                    onChange={(e) => setEditingGoffValue(e.target.value)}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        const parsed = parseInt(editingGoffValue, 10);
+                                        if (Number.isFinite(parsed)) {
+                                          onSaveGoffBaseline(staff.id, parsed);
+                                        }
+                                        setEditingGoffStaffId(null);
+                                      } else if (e.key === 'Escape') {
+                                        setEditingGoffStaffId(null);
+                                      }
+                                    }}
+                                    className="w-11 rounded border border-[#0F766E] bg-white px-1 py-0.5 text-center text-[10.5px] font-extrabold text-[#18181B]"
+                                    aria-label={`Edit GOFF baseline for ${staff.rosterName}`}
+                                    autoFocus
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={isSavingGoffBaseline}
+                                    onClick={() => {
+                                      const parsed = parseInt(editingGoffValue, 10);
+                                      if (Number.isFinite(parsed)) {
+                                        onSaveGoffBaseline(staff.id, parsed);
+                                      }
+                                      setEditingGoffStaffId(null);
+                                    }}
+                                    className="rounded bg-[#0F766E] p-0.5 text-white hover:opacity-90 cursor-pointer"
+                                    aria-label="Save GOFF baseline"
+                                  >
+                                    <Check className="h-3 w-3" />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditingGoffStaffId(null)}
+                                    className="rounded bg-[#F5F5F4] p-0.5 text-[#57534E] hover:bg-[#E7E5E4] cursor-pointer"
+                                    aria-label="Cancel GOFF baseline edit"
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </div>
+                              );
+                            }
+                            return (
+                              <button
+                                type="button"
+                                disabled={!onSaveGoffBaseline}
+                                onClick={() => {
+                                  if (!onSaveGoffBaseline) return;
+                                  setEditingGoffStaffId(staff.id);
+                                  setEditingGoffValue(String(g.baseline));
+                                }}
+                                title={
+                                  g.isManualBaseline
+                                    ? `Manual override: ${g.baseline} (auto from ${previousMonthLabel || 'last month'}: ${g.autoBaseline}). Click to edit.`
+                                    : `Auto carry-forward from ${previousMonthLabel || 'last month'}: ${g.autoBaseline}. Click to adjust.`
+                                }
+                                className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold transition ${
+                                  g.isManualBaseline
+                                    ? 'border-[#C4B5FD] bg-[#F5F3FF] text-[#6D28D9]'
+                                    : 'border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E]'
+                                } ${onSaveGoffBaseline ? 'cursor-pointer hover:border-[#0F766E]' : 'cursor-default'}`}
+                              >
+                                <span>{g.baseline}</span>
+                                {onSaveGoffBaseline ? (
+                                  <Pencil className="h-2.5 w-2.5 opacity-60" />
+                                ) : null}
+                              </button>
+                            );
+                          })()}
+                        </td>
+                      ) : null}
                       <td className="px-2 py-2 font-bold text-[#6D28D9] tabular-nums">
-                        {stats.goff}
+                        {goffByStaff
+                          ? (() => {
+                              const g = goffByStaff.get(staff.id);
+                              if (!g) return stats.goff;
+                              const balClass =
+                                g.balance < 0
+                                  ? 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]'
+                                  : g.balance > 0
+                                    ? 'bg-[#F3E8FF] text-[#6B21A8] border-[#D8B4FE]'
+                                    : 'bg-[#F5F5F4] text-[#57534E] border-[#E7E5E4]';
+                              return (
+                                <div
+                                  className="inline-flex flex-col items-center leading-tight"
+                                  title={`Baseline: ${g.baseline} | Earned this month: +${g.earnedThisMonth} | Used this month: -${g.usedThisMonth} | Balance: ${g.balance}`}
+                                >
+                                  <span
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${balClass}`}
+                                  >
+                                    {g.balance > 0 ? `+${g.balance}` : g.balance}
+                                  </span>
+                                  {g.earnedThisMonth > 0 || g.usedThisMonth > 0 ? (
+                                    <span className="mt-0.5 text-[9px] font-semibold text-[#78716C]">
+                                      {g.earnedThisMonth > 0 ? `+${g.earnedThisMonth}` : ''}
+                                      {g.earnedThisMonth > 0 && g.usedThisMonth > 0 ? ' / ' : ''}
+                                      {g.usedThisMonth > 0 ? `-${g.usedThisMonth}` : ''}
+                                    </span>
+                                  ) : null}
+                                </div>
+                              );
+                            })()
+                          : stats.goff}
                       </td>
                       <td className="px-2 py-2 font-bold text-[#BE123C] tabular-nums">
                         {stats.leave}

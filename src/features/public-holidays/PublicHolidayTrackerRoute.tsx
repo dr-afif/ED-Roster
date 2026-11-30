@@ -1178,7 +1178,7 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
               </span>
             </div>
 
-            <div className="overflow-x-auto p-0 no-scrollbar">
+            <div className="max-h-[68vh] overflow-auto p-0 no-scrollbar">
               {matrixRows.length === 0 ? (
                 <div className="flex flex-col items-center justify-center text-[#78716C] p-8 text-center gap-2">
                   <Info className="w-7 h-7 text-[#A8A29E]" />
@@ -1188,20 +1188,36 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                 <table className="w-full text-left border-separate border-spacing-0">
                   <thead>
                     <tr className="bg-[#FAF8F5]">
-                      <th className="sticky left-0 z-20 bg-[#FAF8F5] py-2 px-2.5 text-[9.5px] font-extrabold text-[#78716C] uppercase tracking-wider border-b border-[#E7E5E4] border-r w-28 md:w-36 min-w-[120px] truncate">
+                      <th className="sticky top-0 left-0 z-30 bg-[#FAF8F5] py-2 px-2.5 text-[9.5px] font-extrabold text-[#78716C] uppercase tracking-wider border-b border-[#E7E5E4] border-r w-28 md:w-36 min-w-[120px] truncate align-bottom">
                         Holiday
                       </th>
-                      {activeStaffList.map((doc) => (
-                        <th
-                          key={doc.id}
-                          className="py-2 px-1 text-[9.5px] font-extrabold text-[#18181B] uppercase tracking-wider border-b border-[#E7E5E4] text-center min-w-[76px] w-[76px]"
-                          title={doc.name}
-                        >
-                          <span className="block truncate">
-                            {doc.rosterName || getDoctorShortLabel(doc.name)}
-                          </span>
-                        </th>
-                      ))}
+                      {activeStaffList.map((doc) => {
+                        const summary = summaries.find((s) => s.staffId === doc.id);
+                        const unusedGhka = summary?.outstanding ?? 0;
+                        return (
+                          <th
+                            key={doc.id}
+                            className="sticky top-0 z-20 bg-[#FAF8F5] py-1.5 px-1 text-[9.5px] font-extrabold text-[#18181B] uppercase tracking-wider border-b border-[#E7E5E4] text-center min-w-[76px] w-[76px]"
+                            title={`${doc.name} — ${unusedGhka} unused GHKA`}
+                          >
+                            <div className="mb-1 flex justify-center">
+                              <span
+                                className={`inline-flex items-center justify-center rounded-full border px-1.5 py-[1px] text-[9px] font-extrabold tabular-nums leading-tight ${
+                                  unusedGhka > 0
+                                    ? 'border-[#FDE68A] bg-[#FEF3C7] text-[#92400E]'
+                                    : 'border-[#E7E5E4] bg-white text-[#A8A29E]'
+                                }`}
+                                title={`${unusedGhka} unused GHKA`}
+                              >
+                                {unusedGhka}
+                              </span>
+                            </div>
+                            <span className="block truncate">
+                              {doc.rosterName || getDoctorShortLabel(doc.name)}
+                            </span>
+                          </th>
+                        );
+                      })}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#EFECE6]">

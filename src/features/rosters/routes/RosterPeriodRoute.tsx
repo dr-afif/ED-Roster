@@ -4,6 +4,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  FileText,
   ShieldAlert,
   Unlock,
 } from 'lucide-react';
@@ -33,7 +34,7 @@ import { RosterExportModal } from '../components/RosterExportModal';
 import { RosterGrid } from '../components/RosterGrid';
 import { RosterIssuesPanel } from '../components/RosterIssuesPanel';
 import { RosterSnapshotBar } from '../components/RosterSnapshotBar';
-import { RosterTallyTables } from '../components/RosterTallyTables';
+import { RosterTallyTables, type MemberGoffSummary } from '../components/RosterTallyTables';
 import { ShiftPickerModal } from '../components/ShiftPickerModal';
 import { TelegramNotifyModal } from '../components/TelegramNotifyModal';
 import {
@@ -46,8 +47,10 @@ import {
   useBatchUpsertEpAssignmentsMutation,
   useDeleteDraftAssignmentMutation,
   useDraftAssignmentsQuery,
+  useGoffLedgerQuery,
   usePeriodShiftRequestsQuery,
   usePlannedAssignmentsQuery,
+  usePreviousPeriodRosterQuery,
   usePublicHolidaysQuery,
   usePublishRosterMutation,
   useRosterEpAssignmentsQuery,
@@ -57,8 +60,10 @@ import {
   useShiftDefinitionsQuery,
   useShiftSemanticsQuery,
   useStaffingThresholdsQuery,
+  useUpdateRosterPeriodMemoMutation,
   useUpsertDraftAssignmentMutation,
   useUpsertEpAssignmentMutation,
+  useUpsertGoffOpeningBalanceMutation,
 } from '../data/rosterQueries';
 import { computeCurrentAssignments } from '../domain/amendments';
 import { detectOffDisplacementGoffAccruals } from '../domain/goff';
@@ -120,12 +125,13 @@ export function RosterPeriodRoute() {
   const isPtpoAdmin = isAdminPtpoUser(user);
   const isEp = isEpUser(user);
   const isRestrictedToCurrentAndPast = !isOwner && (isPtpoAdmin || isEp);
-  const canExportRoster = isOwner || isPtpoAdmin;
   const currentMalaysiaPeriod = getMalaysiaYearMonth(new Date());
   const isFuturePeriod =
     Number(yyyy) > Number(currentMalaysiaPeriod.year) ||
     (Number(yyyy) === Number(currentMalaysiaPeriod.year) &&
       Number(mm) > Number(currentMalaysiaPeriod.month));
+  const canExportRoster = isOwner || isPtpoAdmin || (isEp && !isFuturePeriod);
+  const allowMoOnlyExport = isOwner || isPtpoAdmin || !isEp;
   const isAtMaxAllowedMonth =
     isRestrictedToCurrentAndPast &&
     (Number(yyyy) > Number(currentMalaysiaPeriod.year) ||
@@ -187,16 +193,18 @@ export function RosterPeriodRoute() {
 
   // Listen for Mobile App Header PDF Export Icon trigger & URL query actions
   useEffect(() => {
-    const onOpenPdf = () => setIsPdfExportModalOpen(true);
+    const onOpenPdf = () => {
+      if (canExportRoster) setIsPdfExportModalOpen(true);
+    };
     window.addEventListener('resq:open-roster-pdf', onOpenPdf);
     return () => window.removeEventListener('resq:open-roster-pdf', onOpenPdf);
-  }, []);
+  }, [canExportRoster]);
 
   useEffect(() => {
     const action = searchParams.get('action');
     if (!action) return;
     queueMicrotask(() => {
-      if (action === 'export') {
+      if (action === 'export' && canExportRoster) {
         setIsPdfExportModalOpen(true);
       } else if (action === 'close' && isOwner) {
         setIsCloseModalOpen(true);
@@ -205,7 +213,7 @@ export function RosterPeriodRoute() {
       next.delete('action');
       setSearchParams(next, { replace: true });
     });
-  }, [searchParams, setSearchParams, isOwner]);
+  }, [searchParams, setSearchParams, isOwner, canExportRoster]);
 
   // Queries
   const { data: periodRow, isLoading: isPeriodLoading } = useRosterPeriodQuery(yyyy, mm);
@@ -243,6 +251,8 @@ export function RosterPeriodRoute() {
   );
   const { data: publicHolidays = [] } = usePublicHolidaysQuery();
   const { data: epAssignments = [] } = useRosterEpAssignmentsQuery(periodRow?.id);
+  const { data: prevPeriodRoster } = usePreviousPeriodRosterQuery(yyyy, mm);
+  const { data: goffLedgerEntries = [] } = useGoffLedgerQuery();
 
   // Mutations
   const periodId = periodRow?.id ?? 0;
@@ -256,6 +266,19 @@ export function RosterPeriodRoute() {
   const upsertEpMutation = useUpsertEpAssignmentMutation(periodId);
   const batchUpsertEpMutation = useBatchUpsertEpAssignmentsMutation(periodId);
   const publishMutation = usePublishRosterMutation(periodId);
+  const updateMemoMutation = useUpdateRosterPeriodMemoMutation(periodId, periodMeta);
+  const upsertGoffBaselineMutation = useUpsertGoffOpeningBalanceMutation(periodId, periodMeta);
+
+  // Admin monthly memo local draft state
+  const serverMemo = periodRow?.admin_memo ?? '';
+  const memoSyncKey = `${yyyy}-${mm}:${serverMemo}`;
+  const [prevMemoSyncKey, setPrevMemoSyncKey] = useState(memoSyncKey);
+  const [adminMemoDraft, setAdminMemoDraft] = useState(serverMemo);
+  if (prevMemoSyncKey !== memoSyncKey) {
+    setPrevMemoSyncKey(memoSyncKey);
+    setAdminMemoDraft(serverMemo);
+  }
+  const isMemoDirty = adminMemoDraft.trim() !== serverMemo.trim();
 
   const handleMonthChange = (newYyyy: string, newMm: string) => {
     writeSessionRosterPeriod(newYyyy, newMm);
@@ -480,6 +503,74 @@ export function RosterPeriodRoute() {
     };
   }, [periodRow, yyyy, mm, periodDates, ruleVersionRow]);
 
+  // Previous month deserved GOFF baseline (auto carry-forward from last month's roster rules)
+  const previousMonthLabel = useMemo(() => {
+    if (!prevPeriodRoster?.periodStart) return undefined;
+    const [py, pm] = prevPeriodRoster.periodStart.split('-');
+    return py && pm ? formatRosterPeriodLabel(py, pm) : undefined;
+  }, [prevPeriodRoster]);
+
+  const prevDeservedGoffByStaff = useMemo(() => {
+    const map = new Map<number, number>();
+    if (
+      !prevPeriodRoster?.periodStart ||
+      !prevPeriodRoster.periodEnd ||
+      prevPeriodRoster.assignments.length === 0 ||
+      moStaffList.length === 0
+    ) {
+      return map;
+    }
+    const prevEval = evaluateRosterRules({
+      period: {
+        id: prevPeriodRoster.periodId ?? 0,
+        periodStart: prevPeriodRoster.periodStart,
+        periodEnd: prevPeriodRoster.periodEnd,
+        status: 'published',
+        revision: 0,
+      },
+      people: moStaffList,
+      assignments: prevPeriodRoster.assignments,
+      holidays: publicHolidays as PublicHolidayEntry[],
+      configuration: ruleConfig,
+    });
+    for (const proj of prevEval.goffProjections) {
+      if (proj.pendingEarns > 0) {
+        map.set(proj.staffId, proj.pendingEarns);
+      }
+    }
+    return map;
+  }, [prevPeriodRoster, moStaffList, publicHolidays, ruleConfig]);
+
+  // Manual GOFF opening_balance overrides stored in goff_ledger for this period
+  const manualGoffBaselineByStaff = useMemo(() => {
+    const map = new Map<number, number>();
+    const targetStart = `${yyyy}-${mm}-01`;
+    for (const entry of goffLedgerEntries) {
+      if (entry.transactionType !== 'opening_balance') continue;
+      const matchesPeriod =
+        (periodRow?.id != null && entry.periodId === periodRow.id) ||
+        entry.effectiveDate === targetStart;
+      if (matchesPeriod) {
+        map.set(entry.staffId, entry.amount);
+      }
+    }
+    return map;
+  }, [goffLedgerEntries, periodRow, yyyy, mm]);
+
+  const effectiveGoffLedger = useMemo(() => {
+    return moStaffList.map((s) => {
+      const manual = manualGoffBaselineByStaff.get(s.id);
+      const autoBase = prevDeservedGoffByStaff.get(s.id) ?? 0;
+      return {
+        staffId: s.id,
+        openingBalance: manual !== undefined ? manual : autoBase,
+        earned: 0,
+        used: 0,
+        activeReservations: 0,
+      };
+    });
+  }, [moStaffList, manualGoffBaselineByStaff, prevDeservedGoffByStaff]);
+
   const rulesOutput = useMemo(() => {
     if (moStaffList.length === 0) return null;
     return evaluateRosterRules({
@@ -488,8 +579,16 @@ export function RosterPeriodRoute() {
       assignments: activeAssignments,
       holidays: publicHolidays as PublicHolidayEntry[],
       configuration: ruleConfig,
+      ledger: effectiveGoffLedger,
     });
-  }, [domainPeriod, moStaffList, activeAssignments, publicHolidays, ruleConfig]);
+  }, [
+    domainPeriod,
+    moStaffList,
+    activeAssignments,
+    publicHolidays,
+    ruleConfig,
+    effectiveGoffLedger,
+  ]);
 
   const accruedGoffCandidates = useMemo(() => {
     return detectOffDisplacementGoffAccruals(
@@ -498,6 +597,38 @@ export function RosterPeriodRoute() {
       ruleConfig.semantics ?? [],
     );
   }, [plannedAssignments, currentAssignments, ruleConfig.semantics]);
+
+  const goffByStaff = useMemo(() => {
+    const map = new Map<number, MemberGoffSummary>();
+    const projMap = new Map((rulesOutput?.goffProjections ?? []).map((p) => [p.staffId, p]));
+    const displacementByStaff = new Map<number, number>();
+    for (const c of accruedGoffCandidates) {
+      displacementByStaff.set(c.staffId, (displacementByStaff.get(c.staffId) ?? 0) + 1);
+    }
+    for (const staff of moStaffList) {
+      const manual = manualGoffBaselineByStaff.get(staff.id);
+      const autoBaseline = prevDeservedGoffByStaff.get(staff.id) ?? 0;
+      const baseline = manual !== undefined ? manual : autoBaseline;
+      const proj = projMap.get(staff.id);
+      const earnedThisMonth = (proj?.pendingEarns ?? 0) + (displacementByStaff.get(staff.id) ?? 0);
+      const usedThisMonth = proj?.draftUses ?? 0;
+      map.set(staff.id, {
+        baseline,
+        autoBaseline,
+        isManualBaseline: manual !== undefined,
+        earnedThisMonth,
+        usedThisMonth,
+        balance: baseline + earnedThisMonth - usedThisMonth,
+      });
+    }
+    return map;
+  }, [
+    moStaffList,
+    rulesOutput?.goffProjections,
+    accruedGoffCandidates,
+    manualGoffBaselineByStaff,
+    prevDeservedGoffByStaff,
+  ]);
 
   const handleSaveError = useCallback(
     (err: unknown) => {
@@ -1600,14 +1731,64 @@ export function RosterPeriodRoute() {
             onBlockedEditTap={() => showToast('Tap "Edit Roster" to edit')}
           />
 
-          {/* Owner-Only Tallies, Rules Engine & Snapshot Archive */}
+          {/* Owner-Only Admin Monthly Memo, Tallies, Rules Engine & Snapshot Archive */}
           {isOwner ? (
             <>
+              <div className="rounded-[22px] border border-[#E7E5E4] bg-white p-3.5 sm:p-4 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.07)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-[#0F766E] shrink-0" />
+                    <h3 className="text-[12.5px] font-extrabold text-[#18181B]">
+                      Admin Monthly Memo — {periodLabel}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isMemoDirty ? (
+                      <span className="text-[10.5px] font-bold text-[#D97706]">Unsaved</span>
+                    ) : serverMemo ? (
+                      <span className="text-[10.5px] font-bold text-[#0F766E]">Saved ✓</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={!isMemoDirty || updateMemoMutation.isPending}
+                      onClick={() => {
+                        updateMemoMutation.mutate(adminMemoDraft, {
+                          onSuccess: () => showToast('Monthly admin memo saved ✓'),
+                          onError: (err) => handleSaveError(err),
+                        });
+                      }}
+                      className="rounded-full bg-[#18181B] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#27272A] disabled:opacity-40 transition cursor-pointer"
+                    >
+                      {updateMemoMutation.isPending ? 'Saving...' : 'Save Memo'}
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  value={adminMemoDraft}
+                  onChange={(e) => setAdminMemoDraft(e.target.value)}
+                  rows={2}
+                  placeholder={`Private planning notes, staffing reminders, or swap memos for ${periodLabel}...`}
+                  className="w-full rounded-[14px] border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] focus:border-[#0F766E] focus:bg-white focus:outline-none resize-y"
+                />
+              </div>
+
               <RosterTallyTables
                 periodDates={periodDates}
                 staffList={enrichedDisplay.staffList}
-                assignments={enrichedDisplay.assignments}
+                assignments={tableAssignments}
                 requests={enrichedDisplay.requests}
+                goffByStaff={goffByStaff}
+                previousMonthLabel={previousMonthLabel}
+                isSavingGoffBaseline={upsertGoffBaselineMutation.isPending}
+                onSaveGoffBaseline={(staffId, amount) => {
+                  upsertGoffBaselineMutation.mutate(
+                    { staffId, amount },
+                    {
+                      onSuccess: () => showToast('GOFF baseline updated ✓'),
+                      onError: (err) => handleSaveError(err),
+                    },
+                  );
+                }}
               />
 
               {rulesOutput ? (
@@ -1776,6 +1957,11 @@ export function RosterPeriodRoute() {
               tableAssignments.find((a) => a.staffId === fastStaff.id && a.dutyDate === fastDate)
                 ?.shiftCode
             }
+            moNote={
+              periodShiftRequests.find(
+                (r) => String(r.staff_id) === String(fastStaff.id) && r.date === fastDate,
+              )?.note
+            }
             shiftDefinitions={shiftDefinitions}
             onClose={() => setIsFastPaletteModalOpen(false)}
             onSelectShift={(code) => {
@@ -1800,10 +1986,16 @@ export function RosterPeriodRoute() {
           date={selectedCell.date}
           currentCode={selectedCell.currentCode}
           initialNote={selectedCell.initialNote}
+          moNote={
+            periodShiftRequests.find(
+              (r) =>
+                String(r.staff_id) === String(selectedCell.staff.id) &&
+                r.date === selectedCell.date,
+            )?.note
+          }
           shiftDefinitions={shiftDefinitions}
           onClose={() => setSelectedCell(null)}
           onSelectShift={(code, note) => {
-            if (!periodId) return;
             recordPaintAction({
               staffId: selectedCell.staff.id,
               dutyDate: selectedCell.date,
@@ -1818,7 +2010,6 @@ export function RosterPeriodRoute() {
             });
           }}
           onClearShift={() => {
-            if (!periodId) return;
             recordPaintAction({
               staffId: selectedCell.staff.id,
               dutyDate: selectedCell.date,
@@ -1854,7 +2045,7 @@ export function RosterPeriodRoute() {
       ) : null}
 
       {/* Roster PDF Export Modal */}
-      {isPdfExportModalOpen && periodRow ? (
+      {isPdfExportModalOpen && periodRow && canExportRoster ? (
         <RosterExportModal
           isOpen={isPdfExportModalOpen}
           onClose={() => setIsPdfExportModalOpen(false)}
@@ -1868,6 +2059,7 @@ export function RosterPeriodRoute() {
           shiftDefinitions={shiftDefinitions}
           epAssignments={epAssignments}
           holidays={publicHolidays as PublicHolidayEntry[]}
+          allowMoOnlyLayout={allowMoOnlyExport}
         />
       ) : null}
 

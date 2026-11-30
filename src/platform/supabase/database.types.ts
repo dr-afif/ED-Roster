@@ -964,6 +964,7 @@ export type Database = {
       roster_periods: {
         Row: {
           active_rule_version_id: number | null;
+          admin_memo: string | null;
           closed_at: string | null;
           closed_by: string | null;
           created_at: string;
@@ -980,6 +981,7 @@ export type Database = {
         };
         Insert: {
           active_rule_version_id?: number | null;
+          admin_memo?: string | null;
           closed_at?: string | null;
           closed_by?: string | null;
           created_at?: string;
@@ -996,6 +998,7 @@ export type Database = {
         };
         Update: {
           active_rule_version_id?: number | null;
+          admin_memo?: string | null;
           closed_at?: string | null;
           closed_by?: string | null;
           created_at?: string;

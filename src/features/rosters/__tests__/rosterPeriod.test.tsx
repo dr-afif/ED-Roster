@@ -11,6 +11,13 @@ const mockBatchSaveDraftMutate = vi.fn();
 
 vi.mock('../data/rosterQueries', () => ({
   usePeriodShiftRequestsQuery: () => ({ data: [], isLoading: false }),
+  usePreviousPeriodRosterQuery: () => ({
+    data: { periodStart: '', periodEnd: '', periodId: null, assignments: [] },
+    isLoading: false,
+  }),
+  useGoffLedgerQuery: () => ({ data: [], isLoading: false }),
+  useUpdateRosterPeriodMemoMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  useUpsertGoffOpeningBalanceMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useRosterPeriodQuery: () => ({
     data: {
       id: 1,

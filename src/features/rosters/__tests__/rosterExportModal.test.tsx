@@ -143,4 +143,26 @@ describe('RosterExportModal & livePdfExport', () => {
     expect(html).not.toContain('Math.min(widthScale, heightScale, 1)');
     expect(html).toContain('height: 8.5mm;');
   });
+
+  it('hides MO-only Roster layout when allowMoOnlyLayout is false (EP users)', () => {
+    render(
+      <RosterExportModal
+        isOpen={true}
+        onClose={vi.fn()}
+        periodYear="2027"
+        periodMonth="01"
+        periodStart="2027-01-01"
+        periodRevision={0}
+        staffList={dummyStaff}
+        assignments={dummyAssignments}
+        shiftDefinitions={dummyShifts}
+        allowMoOnlyLayout={false}
+      />,
+    );
+
+    expect(screen.queryByText('MO Roster')).toBeNull();
+    expect(screen.getByText('EP & MO Roster')).toBeDefined();
+    expect(screen.getByText('EP')).toBeDefined();
+    expect(screen.getByText('EP+')).toBeDefined();
+  });
 });

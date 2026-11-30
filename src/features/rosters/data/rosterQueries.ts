@@ -1112,13 +1112,13 @@ export function usePeriodShiftRequestsQuery(periodStart?: string, periodEnd?: st
   return useQuery({
     queryKey: ['rosters', 'period-requests', periodStart ?? '', periodEnd ?? ''] as const,
     queryFn: async (): Promise<
-      Array<{ staff_id?: number | string; date: string; request: string }>
+      Array<{ staff_id?: number | string; date: string; request: string; note?: string }>
     > => {
       if (!periodStart || !periodEnd) return [];
       try {
         const { data, error } = await supabase
           .from('roster_requests')
-          .select('staff_id, start_date, requested_shift_code')
+          .select('staff_id, start_date, requested_shift_code, notes')
           .gte('start_date', periodStart)
           .lte('start_date', periodEnd)
           .in('status', ['active', 'submitted', 'approved']);
@@ -1128,6 +1128,7 @@ export function usePeriodShiftRequestsQuery(periodStart?: string, periodEnd?: st
           staff_id: row.staff_id,
           date: row.start_date,
           request: (row.requested_shift_code || '').toUpperCase(),
+          note: row.notes ?? undefined,
         }));
       } catch {
         return [];
@@ -1135,6 +1136,198 @@ export function usePeriodShiftRequestsQuery(periodStart?: string, periodEnd?: st
     },
     enabled: Boolean(periodStart && periodEnd),
     staleTime: 1000 * 30,
+  });
+}
+
+export function usePreviousPeriodRosterQuery(year: string, month: string) {
+  const y = Number(year);
+  const m = Number(month);
+  const prevDate =
+    Number.isFinite(y) && Number.isFinite(m) ? new Date(Date.UTC(y, m - 2, 1)) : null;
+  const prevYear = prevDate ? String(prevDate.getUTCFullYear()) : '';
+  const prevMonth = prevDate ? String(prevDate.getUTCMonth() + 1).padStart(2, '0') : '';
+  const prevStart = prevYear && prevMonth ? `${prevYear}-${prevMonth}-01` : '';
+  const prevLastDay = prevDate
+    ? new Date(Date.UTC(prevDate.getUTCFullYear(), prevDate.getUTCMonth() + 1, 0)).getUTCDate()
+    : 0;
+  const prevEnd =
+    prevYear && prevMonth ? `${prevYear}-${prevMonth}-${String(prevLastDay).padStart(2, '0')}` : '';
+
+  return useQuery({
+    queryKey: ['rosters', 'previous-period-baseline', prevStart] as const,
+    queryFn: async (): Promise<{
+      periodStart: string;
+      periodEnd: string;
+      periodId: number | null;
+      assignments: Array<{ staffId: number; dutyDate: string; shiftCode: string }>;
+    }> => {
+      if (!prevStart || !prevEnd) {
+        return { periodStart: '', periodEnd: '', periodId: null, assignments: [] };
+      }
+
+      const { data: prevPeriod, error: periodErr } = await supabase
+        .from('roster_periods')
+        .select('id, status')
+        .eq('period_start', prevStart)
+        .maybeSingle();
+
+      if (periodErr || !prevPeriod) {
+        return { periodStart: prevStart, periodEnd: prevEnd, periodId: null, assignments: [] };
+      }
+
+      if (prevPeriod.status === 'draft') {
+        const [{ data: draftRows }, { data: reqRows }] = await Promise.all([
+          supabase
+            .from('roster_draft_assignments')
+            .select('staff_id, duty_date, shift_code')
+            .eq('period_id', prevPeriod.id),
+          supabase
+            .from('roster_requests')
+            .select('staff_id, start_date, requested_shift_code')
+            .gte('start_date', prevStart)
+            .lte('start_date', prevEnd)
+            .in('status', ['active', 'submitted', 'approved']),
+        ]);
+
+        const seen = new Set<string>();
+        const list: Array<{ staffId: number; dutyDate: string; shiftCode: string }> = [];
+        for (const r of draftRows ?? []) {
+          seen.add(`${r.staff_id}:${r.duty_date}`);
+          list.push({ staffId: r.staff_id, dutyDate: r.duty_date, shiftCode: r.shift_code });
+        }
+        for (const r of reqRows ?? []) {
+          const key = `${r.staff_id}:${r.start_date}`;
+          if (!seen.has(key) && r.requested_shift_code) {
+            seen.add(key);
+            list.push({
+              staffId: r.staff_id,
+              dutyDate: r.start_date,
+              shiftCode: r.requested_shift_code.toUpperCase(),
+            });
+          }
+        }
+        return {
+          periodStart: prevStart,
+          periodEnd: prevEnd,
+          periodId: prevPeriod.id,
+          assignments: list,
+        };
+      }
+
+      // Published / amended / closed: load latest publication's planned assignments
+      const { data: pub } = await supabase
+        .from('roster_publications')
+        .select('id')
+        .eq('period_id', prevPeriod.id)
+        .order('publication_version', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      if (!pub) {
+        return {
+          periodStart: prevStart,
+          periodEnd: prevEnd,
+          periodId: prevPeriod.id,
+          assignments: [],
+        };
+      }
+
+      const { data: plannedRows } = await supabase
+        .from('roster_planned_assignments')
+        .select('staff_id, duty_date, shift_code')
+        .eq('publication_id', pub.id);
+
+      return {
+        periodStart: prevStart,
+        periodEnd: prevEnd,
+        periodId: prevPeriod.id,
+        assignments: (plannedRows ?? []).map((r) => ({
+          staffId: r.staff_id,
+          dutyDate: r.duty_date,
+          shiftCode: r.shift_code,
+        })),
+      };
+    },
+    enabled: Boolean(prevStart && prevEnd),
+    staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function useUpdateRosterPeriodMemoMutation(periodId: number, periodMeta?: RosterPeriodMeta) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (memo: string) => {
+      const resolvedPeriodId = await ensureRosterPeriodId(periodId, periodMeta);
+      const { error } = await supabase
+        .from('roster_periods')
+        .update({
+          admin_memo: memo.trim() || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', resolvedPeriodId);
+
+      if (error) throw error;
+      return resolvedPeriodId;
+    },
+    onSuccess: () => {
+      if (periodMeta) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.rosters.period(periodMeta.year, periodMeta.month),
+        });
+      }
+      void queryClient.invalidateQueries({ queryKey: ['roster_periods', 'all_periods'] });
+    },
+  });
+}
+
+export function useUpsertGoffOpeningBalanceMutation(
+  periodId: number,
+  periodMeta?: RosterPeriodMeta,
+) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: { staffId: number; amount: number; reason?: string }) => {
+      const resolvedPeriodId = await ensureRosterPeriodId(periodId, periodMeta);
+      const effectiveDate = periodMeta
+        ? `${periodMeta.year}-${periodMeta.month}-01`
+        : new Date().toISOString().slice(0, 10);
+
+      // Replace any existing opening_balance row for this (staff_id, period_id)
+      const { error: deleteErr } = await supabase
+        .from('goff_ledger')
+        .delete()
+        .eq('staff_id', payload.staffId)
+        .eq('period_id', resolvedPeriodId)
+        .eq('transaction_type', 'opening_balance');
+
+      if (deleteErr) throw deleteErr;
+
+      const { data, error } = await supabase
+        .from('goff_ledger')
+        .insert({
+          staff_id: payload.staffId,
+          period_id: resolvedPeriodId,
+          transaction_type: 'opening_balance',
+          amount: Math.round(payload.amount),
+          effective_date: effectiveDate,
+          reason: payload.reason?.trim() || 'Manual GOFF baseline adjustment',
+        })
+        .select()
+        .single();
+
+      if (error) throw error;
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rosters.goffLedger() });
+      if (periodMeta) {
+        void queryClient.invalidateQueries({
+          queryKey: queryKeys.rosters.period(periodMeta.year, periodMeta.month),
+        });
+      }
+    },
   });
 }
 

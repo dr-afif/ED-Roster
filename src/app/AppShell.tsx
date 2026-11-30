@@ -590,7 +590,7 @@ export function AppShell() {
             </button>
           ) : null}
 
-          {(isOwner || isPtpoAdmin) && isOnRosterRoute ? (
+          {(isOwner || isPtpoAdmin || isEp) && isOnRosterRoute ? (
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('resq:open-roster-pdf'))}

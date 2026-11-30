@@ -105,6 +105,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
   }
 
   // 2. Evaluate Weekly OFF and Sequences per person
+  const deservedGoffByStaff = new Map<number, number>();
   for (const person of people) {
     const staffAssignmentsMap = assignmentsByStaff.get(person.id) ?? new Map<string, Assignment>();
 
@@ -192,6 +193,11 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
           }
         }
       }
+    }
+
+    const uncompensatedOffDeficit = openDeficits.reduce((sum, d) => sum + d.remaining, 0);
+    if (uncompensatedOffDeficit > 0) {
+      deservedGoffByStaff.set(person.id, uncompensatedOffDeficit);
     }
 
     for (let idx = 0; idx < personWeekEvals.length; idx++) {
@@ -327,7 +333,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
       }
     }
 
-    const pendingEarns = 0; // Earned on close when normal OFF is displaced
+    const pendingEarns = deservedGoffByStaff.get(person.id) ?? 0;
     const projectedBalance = availableBalance + pendingEarns - draftUses;
 
     if (projectedBalance < 0) {

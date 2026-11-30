@@ -8,6 +8,7 @@ interface ShiftPickerModalProps {
   date: string;
   currentCode?: string;
   initialNote?: string;
+  moNote?: string;
   shiftDefinitions: readonly ShiftDefinitionRow[];
   isOpen: boolean;
   onClose: () => void;
@@ -22,6 +23,7 @@ export function ShiftPickerModal({
   date,
   currentCode,
   initialNote = '',
+  moNote,
   shiftDefinitions,
   isOpen,
   onClose,
@@ -91,6 +93,15 @@ export function ShiftPickerModal({
       }
     >
       <div className="space-y-4">
+        {moNote ? (
+          <div className="rounded-[14px] border border-[#BAE6FD] bg-[#F0F9FF] px-3 py-2 text-xs">
+            <p className="text-[10px] font-extrabold uppercase tracking-[0.05em] text-[#0369A1]">
+              MO Request Comment
+            </p>
+            <p className="mt-0.5 font-semibold text-[#0C4A6E]">{moNote}</p>
+          </div>
+        ) : null}
+
         {/* Canonical Prototype Shift Tile Grid */}
         <div className="grid grid-cols-3 gap-2">
           {shiftDefinitions.map((s) => {
