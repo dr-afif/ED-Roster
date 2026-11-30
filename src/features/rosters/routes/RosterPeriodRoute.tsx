@@ -1891,38 +1891,57 @@ export function RosterPeriodRoute() {
                   </tr>
                 </thead>
                 <tbody>
-                  {enrichedDisplay.staffList.map((s) => (
-                    <tr key={s.id} className="border-b border-[#F4EFE6]">
-                      <td className="truncate border-r border-[#E7E5E4] bg-white px-1 py-0.5 text-left text-[8px] font-extrabold text-[#18181B]">
-                        {s.rosterName.replace(/^Dr\.?\s+/i, '')}
-                      </td>
-                      {periodDates.map((d) => {
-                        const isSunday = new Date(`${d}T00:00:00Z`).getUTCDay() === 0;
-                        const code =
-                          enrichedDisplay.assignments.find(
-                            (a) => a.staffId === s.id && a.dutyDate === d,
-                          )?.shiftCode ?? '';
-                        return (
-                          <td
-                            key={d}
-                            className={`p-[0.5px] ${
-                              isSunday
-                                ? 'border-r-2 border-r-[#D6D3D1]'
-                                : 'border-r border-r-[#FAF8F5]'
-                            }`}
-                          >
-                            <span
-                              className={`block w-full truncate rounded-[3px] py-[2px] text-[6.5px] font-extrabold leading-none tracking-tighter ${getShiftToneClasses(
-                                code,
-                              )}`}
+                  {enrichedDisplay.staffList.map((s) => {
+                    const isCurrentUserRow =
+                      (user?.staffId != null && s.id === user.staffId) ||
+                      (Boolean(user?.staffCode) && s.staffCode === user?.staffCode);
+                    return (
+                      <tr
+                        key={s.id}
+                        data-current-user-row={isCurrentUserRow ? 'true' : undefined}
+                        className={
+                          isCurrentUserRow
+                            ? 'border-t border-b border-[#0F766E]/40 bg-[#CCFBF1]/55 ring-1 ring-inset ring-[#0F766E]/70'
+                            : 'border-b border-[#F4EFE6]'
+                        }
+                      >
+                        <td
+                          className={`truncate px-1 py-0.5 text-left text-[8px] font-extrabold ${
+                            isCurrentUserRow
+                              ? 'border-l-2 border-l-[#0F766E] border-r border-r-[#0F766E]/40 bg-[#CCFBF1] text-[#0F766E]'
+                              : 'border-r border-[#E7E5E4] bg-white text-[#18181B]'
+                          }`}
+                        >
+                          {s.rosterName.replace(/^Dr\.?\s+/i, '')}
+                        </td>
+                        {periodDates.map((d) => {
+                          const isSunday = new Date(`${d}T00:00:00Z`).getUTCDay() === 0;
+                          const code =
+                            enrichedDisplay.assignments.find(
+                              (a) => a.staffId === s.id && a.dutyDate === d,
+                            )?.shiftCode ?? '';
+                          return (
+                            <td
+                              key={d}
+                              className={`p-[0.5px] ${
+                                isSunday
+                                  ? 'border-r-2 border-r-[#D6D3D1]'
+                                  : 'border-r border-r-[#FAF8F5]'
+                              } ${isCurrentUserRow ? 'bg-[#CCFBF1]/45' : ''}`}
                             >
-                              {code || '·'}
-                            </span>
-                          </td>
-                        );
-                      })}
-                    </tr>
-                  ))}
+                              <span
+                                className={`block w-full truncate rounded-[3px] py-[2px] text-[6.5px] font-extrabold leading-none tracking-tighter ${getShiftToneClasses(
+                                  code,
+                                )}`}
+                              >
+                                {code || '·'}
+                              </span>
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
