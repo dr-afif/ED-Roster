@@ -575,7 +575,7 @@ export function RosterTallyTables({
         </button>
 
         {showMemberTally ? (
-          <div className="overflow-x-auto max-h-80 overflow-y-auto">
+          <div className="overflow-x-auto">
             <table className="w-full border-collapse text-center text-[11px]">
               <thead className="sticky top-0 z-10 bg-[#FAF8F5] text-[#57534E] font-extrabold">
                 <tr className="border-b border-[#E7E5E4]">
