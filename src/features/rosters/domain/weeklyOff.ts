@@ -1,4 +1,4 @@
-import { isQualifyingNightShift, normalizeShiftCode } from './semantics';
+import { isQualifyingNightShift, isWorkedShift, normalizeShiftCode } from './semantics';
 import type {
   ShiftSemanticDefinition,
   WeeklyOffEvaluationStatus,
@@ -94,6 +94,10 @@ export function evaluateWeeklyOffForStaff(
   hasOutOfServiceDate = false,
 ): WeeklyOffResult {
   let actualOff = 0;
+  let alCount = 0;
+  let mcCount = 0;
+  let workedCount = 0;
+  let assignedCount = 0;
   let hasQualifyingNight = false;
   let hasMissingDate = false;
 
@@ -104,9 +108,18 @@ export function evaluateWeeklyOffForStaff(
       continue;
     }
 
+    assignedCount += 1;
     const { base } = normalizeShiftCode(shiftCode);
     if (base === 'OFF') {
       actualOff += 1;
+    } else if (base === 'AL') {
+      alCount += 1;
+    } else if (base === 'MC') {
+      mcCount += 1;
+    }
+
+    if (isWorkedShift(shiftCode, customSemantics)) {
+      workedCount += 1;
     }
 
     if (isQualifyingNightShift(shiftCode, nightQualifyingCodes, customSemantics)) {
@@ -117,7 +130,10 @@ export function evaluateWeeklyOffForStaff(
   // Determine required OFF based on policy:
   // Policy A: exactly 1 OFF
   // Policy B: 1 OFF if qualifying night present, otherwise 2 OFFs
-  const requiredOff = policy === 'policy_a' ? 1 : hasQualifyingNight ? 1 : 2;
+  // Whole-week AL waives weekly OFF entitlement; MC overriding a day off reduces entitlement by 1 per MC.
+  const baseRequiredOff = policy === 'policy_a' ? 1 : hasQualifyingNight ? 1 : 2;
+  const isWholeWeekAl = assignedCount === 7 && workedCount === 0 && actualOff === 0 && alCount > 0;
+  const requiredOff = isWholeWeekAl ? 0 : Math.max(0, baseRequiredOff - mcCount);
 
   const isProvisional =
     (week.isBoundaryWeek && (!hasAdjacentData || hasMissingDate)) ||

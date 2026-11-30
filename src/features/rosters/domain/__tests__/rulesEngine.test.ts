@@ -490,4 +490,69 @@ describe('Pure Roster Rules Engine', () => {
     const joinWeek = output.weeklyOff.find((w) => w.weekStart === '2027-01-11');
     expect(joinWeek?.status).toBe('provisional');
   });
+
+  it('waives weekly OFF entitlement and GOFF accrual when staff takes AL for the whole week', () => {
+    const assignments: Assignment[] = [
+      '2027-01-04',
+      '2027-01-05',
+      '2027-01-06',
+      '2027-01-07',
+      '2027-01-08',
+      '2027-01-09',
+      '2027-01-10',
+    ].map((dutyDate) => ({
+      staffId: 101,
+      dutyDate,
+      shiftCode: 'AL',
+    }));
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-10',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    expect(output.weeklyOff[0]?.requiredOff).toBe(0);
+    expect(output.weeklyOff[0]?.status).toBe('compliant');
+    expect(output.issues.filter((i) => i.code === 'missing_weekly_off')).toHaveLength(0);
+    expect(output.goffProjections.find((p) => p.staffId === 101)?.pendingEarns).toBe(0);
+  });
+
+  it('reduces weekly OFF entitlement when MC overrides a day off without accruing GOFF', () => {
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-04', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-05', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-06', shiftCode: 'PM' },
+      { staffId: 101, dutyDate: '2027-01-07', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-08', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-09', shiftCode: 'OFF' },
+      { staffId: 101, dutyDate: '2027-01-10', shiftCode: 'MC' },
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-10',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    expect(output.weeklyOff[0]?.requiredOff).toBe(1);
+    expect(output.weeklyOff[0]?.actualOff).toBe(1);
+    expect(output.weeklyOff[0]?.status).toBe('compliant');
+    expect(output.issues.filter((i) => i.code === 'missing_weekly_off')).toHaveLength(0);
+    expect(output.goffProjections.find((p) => p.staffId === 101)?.pendingEarns).toBe(0);
+  });
 });
