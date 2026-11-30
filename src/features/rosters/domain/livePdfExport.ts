@@ -254,7 +254,7 @@ function renderSpreadsheetTable(
           else if (isWeekend) dayClass += ' weekend-header';
 
           return `
-          <th class="${dayClass}" style="width: calc((100% - 35mm) / ${days.length});" title="${escapeHtml(day.holidayName || '')}">
+          <th class="${dayClass}" style="width: calc((100% - 55mm) / ${days.length});" title="${escapeHtml(day.holidayName || '')}">
             <div class="day-num">${day.dayNum}</div>
             <div class="day-name">${day.dayName}</div>
           </th>
@@ -666,26 +666,26 @@ export function buildPrintDocument({
             opacity: 0.85;
           }
           .spreadsheet-name-col {
-            width: 35mm;
-            min-width: 35mm;
-            max-width: 35mm;
+            width: 55mm;
+            min-width: 55mm;
+            max-width: 55mm;
             font-size: 6px;
             letter-spacing: 0.4px;
             text-align: left !important;
             padding-left: 3px !important;
           }
           .spreadsheet-name-cell {
-            width: 35mm;
-            min-width: 35mm;
-            max-width: 35mm;
-            font-size: 5.5px;
+            width: 55mm;
+            min-width: 55mm;
+            max-width: 55mm;
+            font-size: 5.2px;
+            line-height: 1.15;
             font-weight: bold;
             text-align: left !important;
             padding-left: 2px !important;
             background: #ffffff;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
+            white-space: normal;
+            word-break: break-word;
           }
           .shift-wrapper {
             display: flex;

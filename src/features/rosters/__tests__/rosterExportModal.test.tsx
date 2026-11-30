@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { RosterExportModal } from '../components/RosterExportModal';
+import * as livePdfExport from '../domain/livePdfExport';
 import { buildPrintDocument } from '../domain/livePdfExport';
 
 describe('RosterExportModal & livePdfExport', () => {
@@ -142,6 +143,43 @@ describe('RosterExportModal & livePdfExport', () => {
     expect(html).toContain('Math.min(widthScale, heightScale)');
     expect(html).not.toContain('Math.min(widthScale, heightScale, 1)');
     expect(html).toContain('height: 8.5mm;');
+    expect(html).toContain('width: 55mm;');
+  });
+
+  it('uses staff full displayName in MO Roster table export', async () => {
+    const user = userEvent.setup();
+    const exportSpy = vi
+      .spyOn(livePdfExport, 'openLiveRosterPdfExport')
+      .mockImplementation(() => {});
+
+    try {
+      const fullNameStaff = dummyStaff.map((s, idx) =>
+        idx === 0 ? { ...s, displayName: 'Dr Muhammad Afif bin Ahmad', rosterName: 'Dr Afif' } : s,
+      );
+
+      render(
+        <RosterExportModal
+          isOpen={true}
+          onClose={vi.fn()}
+          periodYear="2027"
+          periodMonth="01"
+          periodStart="2027-01-01"
+          periodRevision={0}
+          staffList={fullNameStaff}
+          assignments={dummyAssignments}
+          shiftDefinitions={dummyShifts}
+        />,
+      );
+
+      await user.click(screen.getByRole('button', { name: /Print \/ Live Layout/i }));
+
+      expect(exportSpy).toHaveBeenCalledTimes(1);
+      const arg = exportSpy.mock.calls[0]?.[0];
+      expect(arg?.rosterType).toBe('MO ROSTER');
+      expect(arg?.spreadsheetDoctors?.[0]?.name).toBe('Dr Muhammad Afif bin Ahmad');
+    } finally {
+      exportSpy.mockRestore();
+    }
   });
 
   it('hides MO-only Roster layout when allowMoOnlyLayout is false (EP users)', () => {

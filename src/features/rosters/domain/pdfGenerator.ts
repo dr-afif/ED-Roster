@@ -89,8 +89,8 @@ export async function generateRosterPdf(payload: RosterPdfPayload): Promise<Gene
   const marginTop = 20;
   const marginBottom = 20;
 
-  const staffNameWidth = 100;
-  const staffCodeWidth = 46;
+  const staffNameWidth = 148;
+  const staffCodeWidth = 42;
   const gridWidth = pageWidth - marginX * 2;
   const dayColWidth = Math.floor((gridWidth - staffNameWidth - staffCodeWidth) / daysInMonth);
   const totalDayColumnsWidth = dayColWidth * daysInMonth;
@@ -251,16 +251,26 @@ export async function generateRosterPdf(payload: RosterPdfPayload): Promise<Gene
         borderWidth: 0.5,
       });
 
-      // Truncate name if needed
-      let nameStr = staff.rosterName ?? staff.displayName;
-      if (fontRegular.widthOfTextAtSize(nameStr, 7) > staffNameWidth - 8) {
-        nameStr = nameStr.slice(0, 16) + '…';
+      // Fit full name cleanly within staffNameWidth
+      let nameStr = staff.displayName || staff.rosterName;
+      let nameFontSize = 6.5;
+      if (fontRegular.widthOfTextAtSize(nameStr, nameFontSize) > staffNameWidth - 6) {
+        nameFontSize = 5.5;
+        if (fontRegular.widthOfTextAtSize(nameStr, nameFontSize) > staffNameWidth - 6) {
+          while (
+            nameStr.length > 1 &&
+            fontRegular.widthOfTextAtSize(`${nameStr}…`, nameFontSize) > staffNameWidth - 6
+          ) {
+            nameStr = nameStr.slice(0, -1);
+          }
+          nameStr = `${nameStr}…`;
+        }
       }
 
       page.drawText(nameStr, {
         x: marginX + 3,
         y: rowY + 3.5,
-        size: 7,
+        size: nameFontSize,
         font: fontRegular,
         color: rgb(0.1, 0.12, 0.15),
       });

@@ -169,7 +169,7 @@ export function RosterExportModal({
         }
       }
       return {
-        name: st.rosterName || st.displayName,
+        name: st.displayName || st.rosterName,
         shifts: docShifts,
       };
     });
