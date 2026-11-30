@@ -1866,12 +1866,17 @@ export function RosterPeriodRoute() {
                     </th>
                     {periodDates.map((d) => {
                       const utcDay = new Date(`${d}T00:00:00Z`).getUTCDay();
+                      const isSunday = utcDay === 0;
                       const isWeekend = utcDay === 0 || utcDay === 6;
                       const isHoliday = publicHolidays.some((h) => h.date === d);
                       return (
                         <th
                           key={d}
-                          className={`sticky top-0 border-r border-[#F4EFE6] py-1 text-[7.5px] font-extrabold leading-none ${
+                          className={`sticky top-0 py-1 text-[7.5px] font-extrabold leading-none ${
+                            isSunday
+                              ? 'border-r-2 border-r-[#D6D3D1]'
+                              : 'border-r border-r-[#F4EFE6]'
+                          } ${
                             isHoliday
                               ? 'bg-[#FFE4E6] text-[#BE123C]'
                               : isWeekend
@@ -1892,12 +1897,20 @@ export function RosterPeriodRoute() {
                         {s.rosterName.replace(/^Dr\.?\s+/i, '')}
                       </td>
                       {periodDates.map((d) => {
+                        const isSunday = new Date(`${d}T00:00:00Z`).getUTCDay() === 0;
                         const code =
                           enrichedDisplay.assignments.find(
                             (a) => a.staffId === s.id && a.dutyDate === d,
                           )?.shiftCode ?? '';
                         return (
-                          <td key={d} className="border-r border-[#FAF8F5] p-[0.5px]">
+                          <td
+                            key={d}
+                            className={`p-[0.5px] ${
+                              isSunday
+                                ? 'border-r-2 border-r-[#D6D3D1]'
+                                : 'border-r border-r-[#FAF8F5]'
+                            }`}
+                          >
                             <span
                               className={`block w-full truncate rounded-[3px] py-[2px] text-[6.5px] font-extrabold leading-none tracking-tighter ${getShiftToneClasses(
                                 code,
