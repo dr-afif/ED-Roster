@@ -98,6 +98,8 @@ export function RosterTallyTables({
       pn: number;
       off: number;
       goff: number;
+      al: number;
+      ghka: number;
       leave: number;
       totalWorked: number;
       unassigned: number;
@@ -117,6 +119,8 @@ export function RosterTallyTables({
       pn: 0,
       off: 0,
       goff: 0,
+      al: 0,
+      ghka: 0,
       leave: 0,
       totalWorked: 0,
       unassigned: inServiceDays,
@@ -234,6 +238,8 @@ export function RosterTallyTables({
         mem.goff += 1;
       } else if (isLeave) {
         mem.leave += 1;
+        if (code === 'AL') mem.al += 1;
+        if (code === 'GHKA') mem.ghka += 1;
       }
     }
   }
@@ -609,6 +615,8 @@ export function RosterTallyTables({
                   >
                     GOFF
                   </th>
+                  <th className="px-2 py-2 text-[#0369A1]">AL</th>
+                  <th className="px-2 py-2 text-[#047857]">GHKA</th>
                   <th className="px-2 py-2 text-[#BE123C]">Leaves</th>
                   <th
                     className="px-2 py-2 text-[#D97706]"
@@ -628,6 +636,8 @@ export function RosterTallyTables({
                     pn: 0,
                     off: 0,
                     goff: 0,
+                    al: 0,
+                    ghka: 0,
                     leave: 0,
                     totalWorked: 0,
                     unassigned: periodDates.length,
@@ -785,6 +795,12 @@ export function RosterTallyTables({
                               );
                             })()
                           : stats.goff}
+                      </td>
+                      <td className="px-2 py-2 font-bold text-[#0369A1] tabular-nums">
+                        {stats.al}
+                      </td>
+                      <td className="px-2 py-2 font-bold text-[#047857] tabular-nums">
+                        {stats.ghka}
                       </td>
                       <td className="px-2 py-2 font-bold text-[#BE123C] tabular-nums">
                         {stats.leave}

@@ -377,6 +377,42 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     expect(tanCells?.[unassignedIdx]).toHaveTextContent('2');
   });
 
+  it('shows per-member AL and GHKA tallies in Individual Member Shift Tally', () => {
+    render(
+      <RosterTallyTables
+        periodDates={periodDates}
+        staffList={staffList}
+        assignments={[
+          { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AL(S)' },
+          { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'GHKA' },
+          { staffId: 2, dutyDate: '2027-01-01', shiftCode: 'MC' },
+        ]}
+        requests={[{ staff_id: 1, date: '2027-01-03', request: 'AL' }]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Individual Member Shift Tally/i }));
+
+    const alHeader = screen.getByRole('columnheader', { name: 'AL' });
+    const ghkaHeader = screen.getByRole('columnheader', { name: 'GHKA' });
+    const leavesHeader = screen.getByRole('columnheader', { name: 'Leaves' });
+    const headers = Array.from(alHeader.closest('tr')?.querySelectorAll('th') ?? []);
+    const alIdx = headers.indexOf(alHeader as HTMLTableCellElement);
+    const ghkaIdx = headers.indexOf(ghkaHeader as HTMLTableCellElement);
+    const leavesIdx = headers.indexOf(leavesHeader as HTMLTableCellElement);
+
+    const afifCells = screen.getByText('Dr Afif').closest('tr')?.querySelectorAll('td');
+    const sitiCells = screen.getByText('Dr Siti').closest('tr')?.querySelectorAll('td');
+
+    expect(afifCells?.[alIdx]).toHaveTextContent('2');
+    expect(afifCells?.[ghkaIdx]).toHaveTextContent('1');
+    expect(afifCells?.[leavesIdx]).toHaveTextContent('3');
+
+    expect(sitiCells?.[alIdx]).toHaveTextContent('0');
+    expect(sitiCells?.[ghkaIdx]).toHaveTextContent('0');
+    expect(sitiCells?.[leavesIdx]).toHaveTextContent('1');
+  });
+
   it('shows OH-Clinical OH shifts in MO AM column and excludes OH-Non-Clinical in RosterCalendarView', () => {
     const mixedStaff: StaffRosterIdentity[] = [
       {
