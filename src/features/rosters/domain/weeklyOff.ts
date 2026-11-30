@@ -95,6 +95,7 @@ export function evaluateWeeklyOffForStaff(
 ): WeeklyOffResult {
   let actualOff = 0;
   let alCount = 0;
+  let hkaCount = 0;
   let mcCount = 0;
   let workedCount = 0;
   let assignedCount = 0;
@@ -114,6 +115,8 @@ export function evaluateWeeklyOffForStaff(
       actualOff += 1;
     } else if (base === 'AL') {
       alCount += 1;
+    } else if (base === 'HKA') {
+      hkaCount += 1;
     } else if (base === 'MC') {
       mcCount += 1;
     }
@@ -130,10 +133,15 @@ export function evaluateWeeklyOffForStaff(
   // Determine required OFF based on policy:
   // Policy A: exactly 1 OFF
   // Policy B: 1 OFF if qualifying night present, otherwise 2 OFFs
-  // Whole-week AL waives weekly OFF entitlement; MC overriding a day off reduces entitlement by 1 per MC.
+  // Whole-week leave (AL/HKA/MC, optionally with OFF) waives weekly OFF entitlement;
+  // MC overriding a day off reduces entitlement by 1 per MC.
   const baseRequiredOff = policy === 'policy_a' ? 1 : hasQualifyingNight ? 1 : 2;
-  const isWholeWeekAl = assignedCount === 7 && workedCount === 0 && actualOff === 0 && alCount > 0;
-  const requiredOff = isWholeWeekAl ? 0 : Math.max(0, baseRequiredOff - mcCount);
+  const isWholeWeekLeave =
+    assignedCount === 7 &&
+    workedCount === 0 &&
+    alCount + hkaCount + mcCount > 0 &&
+    alCount + hkaCount + mcCount + actualOff === 7;
+  const requiredOff = isWholeWeekLeave ? actualOff : Math.max(0, baseRequiredOff - mcCount);
 
   const isProvisional =
     (week.isBoundaryWeek && (!hasAdjacentData || hasMissingDate)) ||

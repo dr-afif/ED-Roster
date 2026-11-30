@@ -555,4 +555,55 @@ describe('Pure Roster Rules Engine', () => {
     expect(output.issues.filter((i) => i.code === 'missing_weekly_off')).toHaveLength(0);
     expect(output.goffProjections.find((p) => p.staffId === 101)?.pendingEarns).toBe(0);
   });
+
+  it('waives weekly OFF for a whole week combining AL, HKA, and MC', () => {
+    const weekDates = [
+      '2027-01-04',
+      '2027-01-05',
+      '2027-01-06',
+      '2027-01-07',
+      '2027-01-08',
+      '2027-01-09',
+      '2027-01-10',
+    ];
+    const assignments: Assignment[] = [
+      ...weekDates.map((dutyDate, i) => ({
+        staffId: 101,
+        dutyDate,
+        shiftCode: i < 5 ? 'AL' : i === 5 ? 'HKA' : 'MC',
+      })),
+      ...weekDates.map((dutyDate, i) => ({
+        staffId: 102,
+        dutyDate,
+        shiftCode: i < 5 ? 'AL' : i === 5 ? 'HKA' : 'OFF',
+      })),
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-10',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF, { ...DR_AFIF, id: 102 }],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    const w101 = output.weeklyOff.find((w) => w.staffId === 101);
+    expect(w101?.requiredOff).toBe(0);
+    expect(w101?.actualOff).toBe(0);
+    expect(w101?.status).toBe('compliant');
+
+    const w102 = output.weeklyOff.find((w) => w.staffId === 102);
+    expect(w102?.requiredOff).toBe(1);
+    expect(w102?.actualOff).toBe(1);
+    expect(w102?.status).toBe('compliant');
+
+    expect(output.issues.filter((i) => i.code === 'missing_weekly_off')).toHaveLength(0);
+    expect(output.goffProjections.find((p) => p.staffId === 101)?.pendingEarns).toBe(0);
+    expect(output.goffProjections.find((p) => p.staffId === 102)?.pendingEarns).toBe(0);
+  });
 });
