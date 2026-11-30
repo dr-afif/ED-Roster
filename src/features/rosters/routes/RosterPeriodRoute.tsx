@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isAdminPtpoUser, isEpUser, useAuth } from '@/platform/auth';
+import type { Json } from '@/platform/supabase/database.types';
 import {
   FIRST_NATIVE_ROSTER_PERIOD,
   formatRosterPeriodLabel,
@@ -18,8 +19,10 @@ import {
   writeSessionRosterPeriod,
 } from '@/shared/dates';
 import {
+  DEFAULT_TALLY_THRESHOLDS,
   getShiftToneClasses,
   MonthYearWheelModal,
+  type SharedTallyThresholds,
   SkeletonRosterWorkspace,
   SurfaceCard,
   useIsMobileViewport,
@@ -61,6 +64,7 @@ import {
   useShiftSemanticsQuery,
   useStaffingThresholdsQuery,
   useUpdateRosterPeriodMemoMutation,
+  useUpdateRuleVersionMutation,
   useUpsertDraftAssignmentMutation,
   useUpsertEpAssignmentMutation,
   useUpsertGoffOpeningBalanceMutation,
@@ -267,7 +271,40 @@ export function RosterPeriodRoute() {
   const batchUpsertEpMutation = useBatchUpsertEpAssignmentsMutation(periodId);
   const publishMutation = usePublishRosterMutation(periodId);
   const updateMemoMutation = useUpdateRosterPeriodMemoMutation(periodId, periodMeta);
+  const updateRuleVersionMutation = useUpdateRuleVersionMutation();
   const upsertGoffBaselineMutation = useUpsertGoffOpeningBalanceMutation(periodId, periodMeta);
+
+  const syncedTallyThresholds = useMemo<SharedTallyThresholds | undefined>(() => {
+    const rawConfig = (ruleVersionRow?.config as Record<string, unknown> | undefined) ?? {};
+    const rawTally = rawConfig.tally_thresholds as Record<string, unknown> | undefined;
+    if (!rawTally || typeof rawTally !== 'object') return undefined;
+    const keys: Array<keyof SharedTallyThresholds> = [
+      'amMin',
+      'pmMin',
+      'nightMin',
+      'nightMax',
+      'totalLeaveMax',
+    ];
+    const hasAnyFinite = keys.some((k) => Number.isFinite(Number(rawTally[k])));
+    if (!hasAnyFinite) return undefined;
+    return {
+      amMin: Number.isFinite(Number(rawTally.amMin))
+        ? Math.max(0, Number(rawTally.amMin))
+        : DEFAULT_TALLY_THRESHOLDS.amMin,
+      pmMin: Number.isFinite(Number(rawTally.pmMin))
+        ? Math.max(0, Number(rawTally.pmMin))
+        : DEFAULT_TALLY_THRESHOLDS.pmMin,
+      nightMin: Number.isFinite(Number(rawTally.nightMin))
+        ? Math.max(0, Number(rawTally.nightMin))
+        : DEFAULT_TALLY_THRESHOLDS.nightMin,
+      nightMax: Number.isFinite(Number(rawTally.nightMax))
+        ? Math.max(0, Number(rawTally.nightMax))
+        : DEFAULT_TALLY_THRESHOLDS.nightMax,
+      totalLeaveMax: Number.isFinite(Number(rawTally.totalLeaveMax))
+        ? Math.max(0, Number(rawTally.totalLeaveMax))
+        : DEFAULT_TALLY_THRESHOLDS.totalLeaveMax,
+    };
+  }, [ruleVersionRow]);
 
   // Admin monthly memo local draft state
   const serverMemo = periodRow?.admin_memo ?? '';
@@ -1779,6 +1816,32 @@ export function RosterPeriodRoute() {
                 requests={enrichedDisplay.requests}
                 goffByStaff={goffByStaff}
                 previousMonthLabel={previousMonthLabel}
+                syncedThresholds={syncedTallyThresholds}
+                isSavingThresholds={updateRuleVersionMutation.isPending}
+                onSaveThresholds={
+                  isOwner && ruleVersionRow
+                    ? async (next) => {
+                        try {
+                          const existingConfig =
+                            (ruleVersionRow.config as Record<string, unknown>) ?? {};
+                          await updateRuleVersionMutation.mutateAsync({
+                            id: ruleVersionRow.id,
+                            effectiveFrom: ruleVersionRow.effective_from,
+                            effectiveTo: ruleVersionRow.effective_to,
+                            config: {
+                              ...existingConfig,
+                              tally_thresholds: { ...next },
+                            } as unknown as Json,
+                            changeSummary: 'Updated roster alert thresholds',
+                          });
+                          showToast('Alert thresholds saved & synced across devices ✓');
+                        } catch (err) {
+                          handleSaveError(err);
+                          throw err;
+                        }
+                      }
+                    : undefined
+                }
                 isSavingGoffBaseline={upsertGoffBaselineMutation.isPending}
                 onSaveGoffBaseline={(staffId, amount) => {
                   upsertGoffBaselineMutation.mutate(

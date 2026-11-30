@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { AlertCircle, Calendar, CheckCircle2 } from 'lucide-react';
+import type { Json } from '@/platform/supabase/database.types';
 import type { StaffingThresholdRow } from '@/features/rosters/data/rosterQueries';
-import { useUpdateStaffingThresholdsMutation } from '@/features/rosters/data/rosterQueries';
+import {
+  useRuleVersionQuery,
+  useUpdateRuleVersionMutation,
+  useUpdateStaffingThresholdsMutation,
+} from '@/features/rosters/data/rosterQueries';
 import { Modal, useAppUiState, useToast } from '@/shared/ui';
 
 export interface EditThresholdsModalProps {
@@ -60,11 +65,13 @@ function ThresholdsFormBody({
   effectiveTo,
 }: Omit<EditThresholdsModalProps, 'isOpen'>) {
   const showToast = useToast();
-  const { setTallyThresholds } = useAppUiState();
+  const { tallyThresholds, setTallyThresholds } = useAppUiState();
   const [items, setItems] = useState<EditableThreshold[]>(() => buildInitialItems(thresholds));
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
+  const { data: ruleVersion } = useRuleVersionQuery(ruleVersionId);
   const updateMutation = useUpdateStaffingThresholdsMutation(ruleVersionId);
+  const updateRuleMutation = useUpdateRuleVersionMutation();
 
   const handleMinChange = (index: number, val: number) => {
     setItems((prev) => {
@@ -97,13 +104,27 @@ function ThresholdsFormBody({
       const weekdayNight = items.find(
         (i) => i.day_type === 'weekday' && i.shift_bucket === 'night',
       );
-      setTallyThresholds((prev) => ({
-        ...prev,
-        amMin: weekdayAm?.min_staff ?? prev.amMin,
-        pmMin: weekdayPm?.min_staff ?? prev.pmMin,
-        nightMin: weekdayNight?.min_staff ?? prev.nightMin,
-        nightMax: weekdayNight?.target_staff ?? prev.nightMax,
-      }));
+      const nextTally = {
+        ...tallyThresholds,
+        amMin: weekdayAm?.min_staff ?? tallyThresholds.amMin,
+        pmMin: weekdayPm?.min_staff ?? tallyThresholds.pmMin,
+        nightMin: weekdayNight?.min_staff ?? tallyThresholds.nightMin,
+        nightMax: weekdayNight?.target_staff ?? tallyThresholds.nightMax,
+      };
+      setTallyThresholds(nextTally);
+      if (ruleVersion) {
+        const rawConfig = (ruleVersion.config as Record<string, unknown>) ?? {};
+        await updateRuleMutation.mutateAsync({
+          id: ruleVersion.id,
+          effectiveFrom: ruleVersion.effective_from,
+          effectiveTo: ruleVersion.effective_to,
+          config: {
+            ...rawConfig,
+            tally_thresholds: nextTally,
+          } as unknown as Json,
+          changeSummary: 'Synced tally thresholds with staffing minimums',
+        });
+      }
       showToast('Staffing minimums updated ✓');
       onClose();
     } catch (err) {

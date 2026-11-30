@@ -42,6 +42,19 @@ interface RosterTallyTablesProps {
   previousMonthLabel?: string;
   onSaveGoffBaseline?: (staffId: number, amount: number) => void;
   isSavingGoffBaseline?: boolean;
+  syncedThresholds?: SharedTallyThresholds;
+  onSaveThresholds?: (next: SharedTallyThresholds) => void | Promise<void>;
+  isSavingThresholds?: boolean;
+}
+
+function areThresholdsEqual(a: SharedTallyThresholds, b: SharedTallyThresholds): boolean {
+  return (
+    a.amMin === b.amMin &&
+    a.pmMin === b.pmMin &&
+    a.nightMin === b.nightMin &&
+    a.nightMax === b.nightMax &&
+    a.totalLeaveMax === b.totalLeaveMax
+  );
 }
 
 function cleanShiftCode(raw?: string): string {
@@ -60,24 +73,29 @@ export function RosterTallyTables({
   previousMonthLabel,
   onSaveGoffBaseline,
   isSavingGoffBaseline = false,
+  syncedThresholds,
+  onSaveThresholds,
+  isSavingThresholds = false,
 }: RosterTallyTablesProps) {
   const { tallyThresholds, setTallyThresholds, showToast } = useAppUiState();
+  const effectiveStoredThresholds = syncedThresholds ?? tallyThresholds;
   const [prevTallyThresholds, setPrevTallyThresholds] =
-    useState<SharedTallyThresholds>(tallyThresholds);
-  const [draftThresholds, setDraftThresholds] = useState<SharedTallyThresholds>(tallyThresholds);
+    useState<SharedTallyThresholds>(effectiveStoredThresholds);
+  const [draftThresholds, setDraftThresholds] =
+    useState<SharedTallyThresholds>(effectiveStoredThresholds);
   const [isDirty, setIsDirty] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showMemberTally, setShowMemberTally] = useState(false);
   const [editingGoffStaffId, setEditingGoffStaffId] = useState<number | null>(null);
   const [editingGoffValue, setEditingGoffValue] = useState<string>('0');
 
-  if (prevTallyThresholds !== tallyThresholds) {
-    setPrevTallyThresholds(tallyThresholds);
-    setDraftThresholds(tallyThresholds);
+  if (!areThresholdsEqual(prevTallyThresholds, effectiveStoredThresholds)) {
+    setPrevTallyThresholds(effectiveStoredThresholds);
+    setDraftThresholds(effectiveStoredThresholds);
     setIsDirty(false);
   }
 
-  const thresholds = isDirty ? draftThresholds : tallyThresholds;
+  const thresholds = isDirty ? draftThresholds : effectiveStoredThresholds;
 
   const dailyTally = new Map<
     string,
@@ -249,8 +267,17 @@ export function RosterTallyTables({
     setIsDirty(true);
   };
 
-  const handleSaveThresholds = () => {
+  const handleSaveThresholds = async () => {
     setTallyThresholds(draftThresholds);
+    if (onSaveThresholds) {
+      try {
+        await onSaveThresholds(draftThresholds);
+        setIsDirty(false);
+      } catch {
+        // Keep dirty state so the user can retry if remote sync failed.
+      }
+      return;
+    }
     setIsDirty(false);
     showToast('Alert thresholds saved & synced with Rules & Policies ✓');
   };
@@ -358,10 +385,11 @@ export function RosterTallyTables({
               </Link>
               <button
                 type="button"
-                onClick={handleSaveThresholds}
-                className="rounded-full bg-[#0F766E] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#115E59] cursor-pointer"
+                disabled={isSavingThresholds}
+                onClick={() => void handleSaveThresholds()}
+                className="rounded-full bg-[#0F766E] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#115E59] disabled:opacity-60 cursor-pointer"
               >
-                Save
+                {isSavingThresholds ? 'Saving...' : 'Save'}
               </button>
             </div>
           </div>

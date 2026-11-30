@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { RosterCalendarView } from '../components/RosterCalendarView';
 import { RosterTallyTables } from '../components/RosterTallyTables';
@@ -411,6 +412,43 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     expect(sitiCells?.[alIdx]).toHaveTextContent('0');
     expect(sitiCells?.[ghkaIdx]).toHaveTextContent('0');
     expect(sitiCells?.[leavesIdx]).toHaveTextContent('1');
+  });
+
+  it('uses syncedThresholds and persists edits via onSaveThresholds', () => {
+    const onSaveThresholds = vi.fn();
+
+    render(
+      <MemoryRouter>
+        <RosterTallyTables
+          periodDates={['2027-01-01']}
+          staffList={staffList}
+          assignments={assignments}
+          syncedThresholds={{
+            amMin: 6,
+            pmMin: 4,
+            nightMin: 2,
+            nightMax: 4,
+            totalLeaveMax: 3,
+          }}
+          onSaveThresholds={onSaveThresholds}
+        />
+      </MemoryRouter>,
+    );
+
+    expect(screen.getByText(/AM \(≥6\)/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Alert Thresholds/i }));
+    const amInput = screen.getByLabelText(/AM Min/i);
+    fireEvent.change(amInput, { target: { value: '7' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(onSaveThresholds).toHaveBeenCalledWith({
+      amMin: 7,
+      pmMin: 4,
+      nightMin: 2,
+      nightMax: 4,
+      totalLeaveMax: 3,
+    });
   });
 
   it('shows OH-Clinical OH shifts in MO AM column and excludes OH-Non-Clinical in RosterCalendarView', () => {
