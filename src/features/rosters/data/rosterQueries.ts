@@ -182,7 +182,7 @@ export function useRosterStaffQuery() {
           .from('staff_service_periods')
           .select('staff_id, start_date, end_date')
           .order('start_date', { ascending: true }),
-        supabase.from('staff_profiles').select('staff_id, phone'),
+        supabase.rpc('get_roster_contact_phones'),
       ]);
 
       const periodsMap = new Map<number, Array<{ startDate: string; endDate: string | null }>>();

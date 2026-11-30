@@ -9,6 +9,7 @@ import {
   UserCheck,
   X,
 } from 'lucide-react';
+import { stripShiftModifiers } from '@/shared/ui';
 import type { EpAssignmentRow, ShiftDefinitionRow } from '../data/rosterQueries';
 import { computeAutoPassiveEps } from './RosterCalendarView';
 import { type LivePdfContact, openLiveRosterPdfExport } from '../domain/livePdfExport';
@@ -193,15 +194,13 @@ export function RosterExportModal({
           const workMode = getMoWorkMode(staff?.staffGroup);
           if (workMode === 'oh_non_clinical') continue;
           const name = staff ? staff.rosterName || staff.displayName : `Dr ${a.staffId}`;
-          const code = (a.shiftCode || '')
-            .toUpperCase()
-            .replace(/\(S\)|-S|\(X\)|-X/g, '')
-            .trim();
+          const { cleanShift: code } = stripShiftModifiers(a.shiftCode);
           if (code === 'AM' || (workMode === 'oh_clinical' && code === 'OH')) amNames.push(name);
           else if (code === 'PM') pmNames.push(name);
           else if (
             code === 'ND' ||
             code === 'NIGHT' ||
+            code === 'ON' ||
             code === 'ON1' ||
             code === 'ON2' ||
             code === 'PN'
@@ -244,7 +243,7 @@ export function RosterExportModal({
     });
 
     // Contacts
-    const moContacts: LivePdfContact[] = staffList.slice(0, 15).map((s) => ({
+    const moContacts: LivePdfContact[] = staffList.map((s) => ({
       name: s.rosterName || s.displayName,
       phone: s.mobileNumber || undefined,
     }));
@@ -541,78 +540,80 @@ export function RosterExportModal({
             </div>
           </div>
 
-          {/* Signature Configuration */}
-          <div className="rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] p-3.5 space-y-2.5">
-            <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
-              <UserCheck className="h-3.5 w-3.5 text-[#0F766E]" />
-              <span>Official Sign-Off Panels</span>
+          {/* Signature Configuration (MO Roster only) */}
+          {effectiveRosterType === 'MO ROSTER' ? (
+            <div className="rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] p-3.5 space-y-2.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-extrabold uppercase tracking-wider text-[#57534E]">
+                <UserCheck className="h-3.5 w-3.5 text-[#0F766E]" />
+                <span>Official Sign-Off Panels</span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label
+                    htmlFor="signoff-prepared-by"
+                    className="block text-[10px] font-bold text-[#78716C] mb-0.5"
+                  >
+                    Prepared By
+                  </label>
+                  <select
+                    id="signoff-prepared-by"
+                    aria-label="Prepared By"
+                    value={preparedBy}
+                    onChange={(e) => setPreparedBy(e.target.value)}
+                    className="w-full rounded-lg border border-[#E7E5E4] bg-white px-2 py-1.5 text-xs font-medium text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
+                  >
+                    {adminPreparedByOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="signoff-checked-by"
+                    className="block text-[10px] font-bold text-[#78716C] mb-0.5"
+                  >
+                    Checked By
+                  </label>
+                  <select
+                    id="signoff-checked-by"
+                    aria-label="Checked By"
+                    value={checkedBy}
+                    onChange={(e) => setCheckedBy(e.target.value)}
+                    className="w-full rounded-lg border border-[#E7E5E4] bg-white px-2 py-1.5 text-xs font-medium text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
+                  >
+                    {epSignOffOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label
+                    htmlFor="signoff-approved-by"
+                    className="block text-[10px] font-bold text-[#78716C] mb-0.5"
+                  >
+                    Approved By
+                  </label>
+                  <select
+                    id="signoff-approved-by"
+                    aria-label="Approved By"
+                    value={approvedBy}
+                    onChange={(e) => setApprovedBy(e.target.value)}
+                    className="w-full rounded-lg border border-[#E7E5E4] bg-white px-2 py-1.5 text-xs font-medium text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
+                  >
+                    {epSignOffOptions.map((name) => (
+                      <option key={name} value={name}>
+                        {name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
             </div>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              <div>
-                <label
-                  htmlFor="signoff-prepared-by"
-                  className="block text-[10px] font-bold text-[#78716C] mb-0.5"
-                >
-                  Prepared By
-                </label>
-                <select
-                  id="signoff-prepared-by"
-                  aria-label="Prepared By"
-                  value={preparedBy}
-                  onChange={(e) => setPreparedBy(e.target.value)}
-                  className="w-full rounded-lg border border-[#E7E5E4] bg-white px-2 py-1.5 text-xs font-medium text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
-                >
-                  {adminPreparedByOptions.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor="signoff-checked-by"
-                  className="block text-[10px] font-bold text-[#78716C] mb-0.5"
-                >
-                  Checked By
-                </label>
-                <select
-                  id="signoff-checked-by"
-                  aria-label="Checked By"
-                  value={checkedBy}
-                  onChange={(e) => setCheckedBy(e.target.value)}
-                  className="w-full rounded-lg border border-[#E7E5E4] bg-white px-2 py-1.5 text-xs font-medium text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
-                >
-                  {epSignOffOptions.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <label
-                  htmlFor="signoff-approved-by"
-                  className="block text-[10px] font-bold text-[#78716C] mb-0.5"
-                >
-                  Approved By
-                </label>
-                <select
-                  id="signoff-approved-by"
-                  aria-label="Approved By"
-                  value={approvedBy}
-                  onChange={(e) => setApprovedBy(e.target.value)}
-                  className="w-full rounded-lg border border-[#E7E5E4] bg-white px-2 py-1.5 text-xs font-medium text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
-                >
-                  {epSignOffOptions.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-          </div>
+          ) : null}
 
           <div>
             <label className="block text-[10.5px] font-extrabold uppercase tracking-wider text-[#78716C] mb-1">

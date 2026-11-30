@@ -161,6 +161,8 @@ describe('RosterExportModal & livePdfExport', () => {
     );
 
     expect(screen.queryByText('MO Roster')).toBeNull();
+    expect(screen.queryByText(/Official Sign-Off Panels/i)).toBeNull();
+    expect(screen.queryByLabelText('Prepared By')).toBeNull();
     expect(screen.getByText('EP & MO Roster')).toBeDefined();
     expect(screen.getByText('EP')).toBeDefined();
     expect(screen.getByText('EP+')).toBeDefined();

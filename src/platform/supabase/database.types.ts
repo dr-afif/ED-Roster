@@ -1787,6 +1787,13 @@ export type Database = {
       [_ in never]: never;
     };
     Functions: {
+      get_roster_contact_phones: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          phone: string | null;
+          staff_id: number;
+        }[];
+      };
       admin_create_staff_member: {
         Args: {
           p_display_name: string;
