@@ -129,7 +129,12 @@ describe('RosterExportModal & livePdfExport', () => {
       spreadsheetDays: [
         { dateStr: '2027-01-01', dayNum: 1, dayName: 'FRI', holidayName: "New Year's Day" },
       ],
-      spreadsheetDoctors: [{ name: 'Dr Afif', shifts: { '2027-01-01': { value: 'AM' } } }],
+      spreadsheetDoctors: [
+        {
+          name: 'Dr Afif',
+          shifts: { '2027-01-01': { value: 'AM(S)', isStandby: true, isExtended: true } },
+        },
+      ],
     });
 
     expect(html).toContain('HOSPITAL SULTAN ABDUL AZIZ SHAH (HSAAS)');
@@ -143,10 +148,13 @@ describe('RosterExportModal & livePdfExport', () => {
     expect(html).toContain('Math.min(widthScale, heightScale)');
     expect(html).not.toContain('Math.min(widthScale, heightScale, 1)');
     expect(html).toContain('height: 8.5mm;');
-    expect(html).toContain('width: 55mm;');
+    expect(html).toContain('width: 28mm;');
+    expect(html).toContain('<span class="shift-val">AM</span>');
+    expect(html).not.toContain('class="pdf-badge');
+    expect(html).not.toContain('AM(S)');
   });
 
-  it('uses staff full displayName in MO Roster table export', async () => {
+  it('uses staff full displayName and strips standby/extended modifiers in MO Roster table export', async () => {
     const user = userEvent.setup();
     const exportSpy = vi
       .spyOn(livePdfExport, 'openLiveRosterPdfExport')
@@ -166,7 +174,11 @@ describe('RosterExportModal & livePdfExport', () => {
           periodStart="2027-01-01"
           periodRevision={0}
           staffList={fullNameStaff}
-          assignments={dummyAssignments}
+          assignments={[
+            { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AMX' },
+            { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'OFF(S)' },
+            { staffId: 2, dutyDate: '2027-01-01', shiftCode: 'PM-X' },
+          ]}
           shiftDefinitions={dummyShifts}
         />,
       );
@@ -177,6 +189,9 @@ describe('RosterExportModal & livePdfExport', () => {
       const arg = exportSpy.mock.calls[0]?.[0];
       expect(arg?.rosterType).toBe('MO ROSTER');
       expect(arg?.spreadsheetDoctors?.[0]?.name).toBe('Dr Muhammad Afif bin Ahmad');
+      expect(arg?.spreadsheetDoctors?.[0]?.shifts?.['2027-01-01']?.value).toBe('AM');
+      expect(arg?.spreadsheetDoctors?.[0]?.shifts?.['2027-01-02']?.value).toBe('OFF');
+      expect(arg?.spreadsheetDoctors?.[1]?.shifts?.['2027-01-01']?.value).toBe('PM');
     } finally {
       exportSpy.mockRestore();
     }

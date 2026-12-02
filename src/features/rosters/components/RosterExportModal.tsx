@@ -165,7 +165,10 @@ export function RosterExportModal({
       const docShifts: Record<string, { value: string }> = {};
       for (const a of assignments) {
         if (a.staffId === st.id) {
-          docShifts[a.dutyDate] = { value: a.shiftCode };
+          const baseShift = stripShiftModifiers(a.shiftCode)
+            .cleanShift.replace(/\(EX\)|-EX/gi, '')
+            .trim();
+          docShifts[a.dutyDate] = { value: baseShift };
         }
       }
       return {

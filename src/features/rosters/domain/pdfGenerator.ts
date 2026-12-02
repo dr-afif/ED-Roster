@@ -1,5 +1,6 @@
 import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { computeSha256Hex } from '@/shared/crypto/sha256';
+import { stripShiftModifiers } from '@/shared/ui';
 import type { ShiftDefinitionRow } from '../data/rosterQueries';
 import type { Assignment, StaffRosterIdentity } from './types';
 
@@ -78,10 +79,13 @@ export async function generateRosterPdf(payload: RosterPdfPayload): Promise<Gene
     });
   }
 
-  // Map assignments: `staffId:dateStr` -> shiftCode
+  // Map assignments: `staffId:dateStr` -> clean base shiftCode
   const assignmentMap = new Map<string, string>();
   for (const a of payload.assignments) {
-    assignmentMap.set(`${a.staffId}:${a.dutyDate}`, a.shiftCode);
+    const baseShift = stripShiftModifiers(a.shiftCode)
+      .cleanShift.replace(/\(EX\)|-EX/gi, '')
+      .trim();
+    assignmentMap.set(`${a.staffId}:${a.dutyDate}`, baseShift);
   }
 
   // Layout metrics
@@ -89,7 +93,12 @@ export async function generateRosterPdf(payload: RosterPdfPayload): Promise<Gene
   const marginTop = 20;
   const marginBottom = 20;
 
-  const staffNameWidth = 148;
+  const maxMeasuredNameWidth = payload.staffList.reduce(
+    (max, staff) =>
+      Math.max(max, fontRegular.widthOfTextAtSize(staff.displayName || staff.rosterName, 6.5)),
+    60,
+  );
+  const staffNameWidth = Math.max(85, Math.min(148, Math.ceil(maxMeasuredNameWidth + 10)));
   const staffCodeWidth = 42;
   const gridWidth = pageWidth - marginX * 2;
   const dayColWidth = Math.floor((gridWidth - staffNameWidth - staffCodeWidth) / daysInMonth);

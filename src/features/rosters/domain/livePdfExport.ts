@@ -241,10 +241,13 @@ function renderSpreadsheetTable(
     doctors.length > 0
       ? Math.max(4.8, Math.min(8.5, Math.floor((124 / doctors.length) * 10) / 10))
       : 4.8;
+  const maxNameLen = doctors.reduce((max, doc) => Math.max(max, (doc.name || '').trim().length), 0);
+  const nameColWidthMm = Math.max(28, Math.min(48, Math.ceil(maxNameLen * 1.05 + 3.5)));
+  const nameColStyle = `width: ${nameColWidthMm}mm; min-width: ${nameColWidthMm}mm; max-width: ${nameColWidthMm}mm;`;
 
   const headerHtml = `
     <tr>
-      <th class="spreadsheet-name-col">NAME</th>
+      <th class="spreadsheet-name-col" style="${nameColStyle}">NAME</th>
       ${days
         .map((day) => {
           const isWeekend = day.dayName === 'SAT' || day.dayName === 'SUN';
@@ -254,7 +257,7 @@ function renderSpreadsheetTable(
           else if (isWeekend) dayClass += ' weekend-header';
 
           return `
-          <th class="${dayClass}" style="width: calc((100% - 55mm) / ${days.length});" title="${escapeHtml(day.holidayName || '')}">
+          <th class="${dayClass}" style="width: calc((100% - ${nameColWidthMm}mm) / ${days.length});" title="${escapeHtml(day.holidayName || '')}">
             <div class="day-num">${day.dayNum}</div>
             <div class="day-name">${day.dayName}</div>
           </th>
@@ -268,7 +271,7 @@ function renderSpreadsheetTable(
     .map((doc) => {
       return `
       <tr style="height: ${rowHeightMm}mm;">
-        <td class="spreadsheet-name-cell">${escapeHtml(doc.name.toUpperCase())}</td>
+        <td class="spreadsheet-name-cell" style="${nameColStyle}">${escapeHtml(doc.name.toUpperCase())}</td>
         ${days
           .map((day) => {
             const shift = doc.shifts[day.dateStr] || {
@@ -282,22 +285,18 @@ function renderSpreadsheetTable(
             if (isHoliday) cellClass += ' holiday-cell';
             else if (isWeekend) cellClass += ' weekend-cell';
 
-            const displayVal = shift.value || '';
+            const rawVal = String(shift.value || '')
+              .trim()
+              .replace(/\(S\)|-S|\(X\)|-X|\(EX\)|-EX/gi, '')
+              .trim();
+            const upperVal = rawVal.toUpperCase();
+            const displayVal = upperVal === 'AMX' ? 'AM' : upperVal === 'PMX' ? 'PM' : rawVal;
             if (displayVal) {
-              let badges = '';
-              if (shift.isStandby) {
-                badges += '<span class="pdf-badge standby-badge">S</span>';
-              }
-              if (shift.isExtended) {
-                badges += '<span class="pdf-badge extended-badge">EX</span>';
-              }
-
               const shiftStyleClass = getPdfShiftClass(displayVal);
               return `
               <td class="${cellClass} ${shiftStyleClass}">
                 <div class="shift-wrapper">
                   <span class="shift-val">${escapeHtml(displayVal)}</span>
-                  ${badges ? `<div class="badges-wrapper">${badges}</div>` : ''}
                 </div>
               </td>
             `;
@@ -666,18 +665,18 @@ export function buildPrintDocument({
             opacity: 0.85;
           }
           .spreadsheet-name-col {
-            width: 55mm;
-            min-width: 55mm;
-            max-width: 55mm;
+            width: 38mm;
+            min-width: 38mm;
+            max-width: 38mm;
             font-size: 6px;
             letter-spacing: 0.4px;
             text-align: left !important;
             padding-left: 3px !important;
           }
           .spreadsheet-name-cell {
-            width: 55mm;
-            min-width: 55mm;
-            max-width: 55mm;
+            width: 38mm;
+            min-width: 38mm;
+            max-width: 38mm;
             font-size: 5.2px;
             line-height: 1.15;
             font-weight: bold;
