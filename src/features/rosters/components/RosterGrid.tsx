@@ -36,7 +36,7 @@ export interface RosterGridProps {
   explicitAssignmentKeys?: ReadonlySet<string>;
 }
 
-const WORKING_SHIFTS = new Set(['AM', 'PM', 'ON1', 'ON2', 'PN', 'MEDSB']);
+const WORKING_SHIFTS = new Set(['AM', 'PM', 'ON1', 'ON2', 'ON', 'ND', 'PN', 'MEDSB']);
 
 export function RosterGrid({
   periodDates,

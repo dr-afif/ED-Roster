@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, Award, CheckCircle2, RefreshCw } from 'lucide-react';
-import { Button, Modal } from '@/shared/ui';
+import { Button, Modal, stripShiftModifiers } from '@/shared/ui';
 import { type ShiftDefinitionRow, useSubmitAmendmentMutation } from '../data/rosterQueries';
 import {
   validateAbsenceOnly,
@@ -31,6 +31,8 @@ type AmendRosterModalProps = {
   onSuccess?: () => void;
 };
 
+const WORKING_SHIFTS = new Set(['AM', 'PM', 'ON1', 'ON2', 'ON', 'ND', 'PN', 'MEDSB']);
+
 export function AmendRosterModal({
   isOpen,
   onClose,
@@ -45,6 +47,7 @@ export function AmendRosterModal({
   initialShiftCode,
   onSuccess,
 }: AmendRosterModalProps) {
+  const initialParsed = stripShiftModifiers(initialShiftCode);
   const [category, setCategory] = useState<AmendmentCategory>('absence_plus_replacement');
   const [staffAId, setStaffAId] = useState<number>(initialStaffId ?? staffList[0]?.id ?? 0);
   const [staffBId, setStaffBId] = useState<number>(
@@ -54,7 +57,10 @@ export function AmendRosterModal({
   const [dateB, setDateB] = useState<string>(initialDate ?? periodDates[0] ?? '');
 
   const [toShiftCodeA, setToShiftCodeA] = useState<string>('EL');
-  const [toShiftCodeB, setToShiftCodeB] = useState<string>(initialShiftCode ?? 'AM');
+  const [toShiftCodeB, setToShiftCodeB] = useState<string>(initialParsed.cleanShift || 'AM');
+  const [isStandbyA, setIsStandbyA] = useState<boolean>(initialParsed.isStandby);
+  const [isExtendedA, setIsExtendedA] = useState<boolean>(initialParsed.isExtended);
+  const [isExtendedB, setIsExtendedB] = useState<boolean>(false);
 
   const [reason, setReason] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
@@ -64,12 +70,12 @@ export function AmendRosterModal({
   const submitMutation = useSubmitAmendmentMutation(periodId);
 
   // Look up current shift codes for staff A and staff B
-  const currentShiftA = useMemo(() => {
-    return (
-      currentAssignments.find((a) => a.staffId === staffAId && a.dutyDate === dateA)?.shiftCode ??
-      'OFF'
-    );
+  const currentAssignmentA = useMemo(() => {
+    return currentAssignments.find((a) => a.staffId === staffAId && a.dutyDate === dateA);
   }, [currentAssignments, staffAId, dateA]);
+
+  const currentShiftA = currentAssignmentA?.shiftCode ?? 'OFF';
+  const hasLegacyStandbyNoteA = /\bstandby\s*\(s\)/i.test(currentAssignmentA?.note?.trim() ?? '');
 
   const currentShiftB = useMemo(() => {
     return (
@@ -81,13 +87,19 @@ export function AmendRosterModal({
   // Check if replacement staff is on planned OFF/GOFF to alert GOFF compensatory rest accrual
   const replacementEarnsGoff = useMemo(() => {
     if (category !== 'absence_plus_replacement') return false;
-    const isBOff = ['OFF', 'GOFF'].includes(currentShiftB.toUpperCase());
+    const isBOff = ['OFF', 'GOFF'].includes(stripShiftModifiers(currentShiftB).cleanShift);
+    const cleanTargetB = stripShiftModifiers(toShiftCodeB).cleanShift;
     const semantic = shiftSemantics.find(
-      (s) => s.shiftCode.toUpperCase() === toShiftCodeB.toUpperCase(),
+      (s) => s.shiftCode.toUpperCase() === cleanTargetB.toUpperCase(),
     );
     const providesCoverage = semantic ? semantic.providesCoverage : true;
     return isBOff && providesCoverage;
   }, [category, currentShiftB, toShiftCodeB, shiftSemantics]);
+
+  const cleanTargetA = stripShiftModifiers(toShiftCodeA).cleanShift || toShiftCodeA;
+  const cleanTargetB = stripShiftModifiers(toShiftCodeB).cleanShift || toShiftCodeB;
+  const isTargetAWorking = WORKING_SHIFTS.has(cleanTargetA);
+  const isTargetBWorking = WORKING_SHIFTS.has(cleanTargetB);
 
   const handleSubmit = async () => {
     setValidationErrors([]);
@@ -96,11 +108,12 @@ export function AmendRosterModal({
     let preparedLines: AmendmentLineItem[] = [];
 
     if (category === 'absence_only') {
+      const finalToShiftCodeA = `${cleanTargetA}${isStandbyA ? ' (S)' : ''}`;
       const res = validateAbsenceOnly({
         staffId: staffAId,
         dutyDate: dateA,
         fromShiftCode: currentShiftA,
-        toShiftCode: toShiftCodeA,
+        toShiftCode: finalToShiftCodeA,
         reason: reason.trim(),
         notes: notes.trim() || undefined,
       });
@@ -110,6 +123,9 @@ export function AmendRosterModal({
       }
       preparedLines = [res.line];
     } else if (category === 'absence_plus_replacement') {
+      const finalToShiftCodeB = isTargetBWorking
+        ? `${cleanTargetB}${isExtendedB ? ' (X)' : ''}`
+        : cleanTargetB;
       const res = validateAbsencePlusReplacement({
         absentStaffId: staffAId,
         replacementStaffId: staffBId,
@@ -117,7 +133,7 @@ export function AmendRosterModal({
         absentFromShiftCode: currentShiftA,
         absentToShiftCode: toShiftCodeA,
         replacementFromShiftCode: currentShiftB,
-        replacementToShiftCode: toShiftCodeB,
+        replacementToShiftCode: finalToShiftCodeB,
         reason: reason.trim(),
         notes: notes.trim() || undefined,
       });
@@ -143,13 +159,19 @@ export function AmendRosterModal({
       }
       preparedLines = [...res.lines];
     } else if (category === 'admin_correction') {
+      const finalToShiftCodeA = isTargetAWorking
+        ? `${cleanTargetA}${isExtendedA ? ' (X)' : ''}`
+        : `${cleanTargetA}${isStandbyA ? ' (S)' : ''}`;
+      const clearingLegacyStandby =
+        hasLegacyStandbyNoteA && !isStandbyA && finalToShiftCodeA === currentShiftA;
       const res = validateAdminCorrection({
         staffId: staffAId,
         dutyDate: dateA,
         fromShiftCode: currentShiftA,
-        toShiftCode: toShiftCodeA,
+        toShiftCode: finalToShiftCodeA,
         reason: reason.trim(),
-        notes: notes.trim() || undefined,
+        notes: clearingLegacyStandby ? notes.trim() || '' : notes.trim() || undefined,
+        allowSameShiftCode: clearingLegacyStandby,
       });
       if (!res.isValid || !res.line) {
         setValidationErrors(res.errors);
@@ -223,7 +245,13 @@ export function AmendRosterModal({
             </button>
             <button
               type="button"
-              onClick={() => setCategory('admin_correction')}
+              onClick={() => {
+                setCategory('admin_correction');
+                const parsedA = stripShiftModifiers(currentShiftA);
+                setToShiftCodeA(parsedA.cleanShift || shiftDefinitions[0]?.code || 'AM');
+                setIsStandbyA(parsedA.isStandby || hasLegacyStandbyNoteA);
+                setIsExtendedA(parsedA.isExtended);
+              }}
               className={`rounded-lg px-2.5 py-1.5 font-medium transition-colors ${
                 category === 'admin_correction'
                   ? 'bg-brand-primary text-text-inverse'
@@ -352,6 +380,21 @@ export function AmendRosterModal({
                     </option>
                   ))}
                 </select>
+                {isTargetBWorking ? (
+                  <button
+                    type="button"
+                    aria-pressed={isExtendedB}
+                    onClick={() => setIsExtendedB((prev) => !prev)}
+                    className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
+                      isExtendedB
+                        ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                        : 'border-border-default bg-surface-solid text-text-secondary hover:border-[#0F766E]'
+                    }`}
+                  >
+                    <span>🔵 Extended (EX)</span>
+                    <span>{isExtendedB ? 'ON' : 'OFF'}</span>
+                  </button>
+                ) : null}
               </div>
 
               {/* GOFF compensatory rest alert banner */}
@@ -434,6 +477,19 @@ export function AmendRosterModal({
                     </option>
                   ))}
                 </select>
+                <button
+                  type="button"
+                  aria-pressed={isStandbyA}
+                  onClick={() => setIsStandbyA((prev) => !prev)}
+                  className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
+                    isStandbyA
+                      ? 'border-[#B45309] bg-[#B45309] text-white'
+                      : 'border-border-default bg-surface-solid text-text-secondary hover:border-[#B45309]'
+                  }`}
+                >
+                  <span>🟡 Standby (S)</span>
+                  <span>{isStandbyA ? 'ON' : 'OFF'}</span>
+                </button>
               </div>
             </div>
           )}
@@ -580,6 +636,35 @@ export function AmendRosterModal({
                     </option>
                   ))}
                 </select>
+                {isTargetAWorking ? (
+                  <button
+                    type="button"
+                    aria-pressed={isExtendedA}
+                    onClick={() => setIsExtendedA((prev) => !prev)}
+                    className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
+                      isExtendedA
+                        ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                        : 'border-border-default bg-surface-solid text-text-secondary hover:border-[#0F766E]'
+                    }`}
+                  >
+                    <span>🔵 Extended (EX)</span>
+                    <span>{isExtendedA ? 'ON' : 'OFF'}</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    aria-pressed={isStandbyA}
+                    onClick={() => setIsStandbyA((prev) => !prev)}
+                    className={`mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
+                      isStandbyA
+                        ? 'border-[#B45309] bg-[#B45309] text-white'
+                        : 'border-border-default bg-surface-solid text-text-secondary hover:border-[#B45309]'
+                    }`}
+                  >
+                    <span>🟡 Standby (S)</span>
+                    <span>{isStandbyA ? 'ON' : 'OFF'}</span>
+                  </button>
+                )}
               </div>
             </div>
           )}

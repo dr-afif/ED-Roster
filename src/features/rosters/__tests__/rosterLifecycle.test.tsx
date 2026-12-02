@@ -480,4 +480,96 @@ describe('Roster Operational Lifecycle & Amendments Integration', () => {
       expect(mockCloseRoster).toHaveBeenCalled();
     });
   });
+
+  it('toggles Standby (S) directly on a non-working cell via Standby Edit on a published roster', async () => {
+    mockSubmitAmendment.mockResolvedValueOnce(3);
+    renderPublishedWorkspace('owner');
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit Roster/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Standby Edit/i }));
+
+    const mcCell = document.querySelector('[data-cell-key="1:2027-01-12"]');
+    expect(mcCell).not.toBeNull();
+    fireEvent.click(mcCell as Element);
+
+    await waitFor(() => {
+      expect(mockSubmitAmendment).toHaveBeenCalledWith({
+        category: 'admin_correction',
+        reason: 'Added Standby modifier',
+        lines: [
+          {
+            staffId: 1,
+            dutyDate: '2027-01-12',
+            lineAction: 'modify',
+            fromShiftCode: 'MC',
+            toShiftCode: 'MC (S)',
+            notes: null,
+          },
+        ],
+      });
+    });
+  });
+
+  it('toggles Extended (EX) directly on a working cell via Extended Edit on a published roster', async () => {
+    mockSubmitAmendment.mockResolvedValueOnce(4);
+    renderPublishedWorkspace('owner');
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit Roster/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Extended Edit/i }));
+
+    const amCell = document.querySelector('[data-cell-key="2:2027-01-12"]');
+    expect(amCell).not.toBeNull();
+    fireEvent.click(amCell as Element);
+
+    await waitFor(() => {
+      expect(mockSubmitAmendment).toHaveBeenCalledWith({
+        category: 'admin_correction',
+        reason: 'Added Extended modifier',
+        lines: [
+          {
+            staffId: 2,
+            dutyDate: '2027-01-12',
+            lineAction: 'modify',
+            fromShiftCode: 'AM',
+            toShiftCode: 'AM (X)',
+            notes: null,
+          },
+        ],
+      });
+    });
+  });
+
+  it('allows toggling Extended (EX) inside AmendRosterModal Correction workflow', async () => {
+    mockSubmitAmendment.mockResolvedValueOnce(5);
+    renderPublishedWorkspace('owner');
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit Roster/i }));
+    const amCell = document.querySelector('[data-cell-key="2:2027-01-12"]');
+    expect(amCell).not.toBeNull();
+    fireEvent.click(amCell as Element);
+
+    fireEvent.click(screen.getByRole('button', { name: /^Correction$/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Extended \(EX\)/i }));
+
+    const reasonArea = screen.getByPlaceholderText(/e\.g\. Acute gastroenteritis with MC/i);
+    fireEvent.change(reasonArea, { target: { value: 'Extended clinic coverage needed' } });
+    fireEvent.click(screen.getByRole('button', { name: /Submit Amendment/i }));
+
+    await waitFor(() => {
+      expect(mockSubmitAmendment).toHaveBeenCalledWith({
+        category: 'admin_correction',
+        reason: 'Extended clinic coverage needed',
+        lines: [
+          {
+            staffId: 2,
+            dutyDate: '2027-01-12',
+            lineAction: 'modify',
+            fromShiftCode: 'AM',
+            toShiftCode: 'AM (X)',
+            notes: null,
+          },
+        ],
+      });
+    });
+  });
 });

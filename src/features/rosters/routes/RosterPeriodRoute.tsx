@@ -24,6 +24,7 @@ import {
   MonthYearWheelModal,
   type SharedTallyThresholds,
   SkeletonRosterWorkspace,
+  stripShiftModifiers,
   SurfaceCard,
   useIsMobileViewport,
   useToast,
@@ -63,6 +64,7 @@ import {
   useShiftDefinitionsQuery,
   useShiftSemanticsQuery,
   useStaffingThresholdsQuery,
+  useSubmitAmendmentMutation,
   useUpdateRosterPeriodMemoMutation,
   useUpdateRuleVersionMutation,
   useUpsertDraftAssignmentMutation,
@@ -270,6 +272,7 @@ export function RosterPeriodRoute() {
   const upsertEpMutation = useUpsertEpAssignmentMutation(periodId);
   const batchUpsertEpMutation = useBatchUpsertEpAssignmentsMutation(periodId);
   const publishMutation = usePublishRosterMutation(periodId);
+  const submitAmendmentMutation = useSubmitAmendmentMutation(periodId);
   const updateMemoMutation = useUpdateRosterPeriodMemoMutation(periodId, periodMeta);
   const updateRuleVersionMutation = useUpdateRuleVersionMutation();
   const upsertGoffBaselineMutation = useUpsertGoffOpeningBalanceMutation(periodId, periodMeta);
@@ -1046,6 +1049,92 @@ export function RosterPeriodRoute() {
       return;
     }
 
+    const WORKING = new Set(['AM', 'PM', 'ON1', 'ON2', 'ON', 'ND', 'PN', 'MEDSB']);
+    const parsed = stripShiftModifiers(currentCode);
+    const existingAssignment = activeAssignments.find(
+      (a) => a.staffId === staff.id && a.dutyDate === date,
+    );
+    const hasStandbyNote = /\bstandby\s*\(s\)/i.test(existingAssignment?.note?.trim() ?? '');
+    const isS = parsed.isStandby || hasStandbyNote;
+    const isX = parsed.isExtended;
+    const clean = parsed.cleanShift;
+
+    if (rosterEditMode === 'standby') {
+      if (!clean || WORKING.has(clean)) return;
+      const nextVal = `${clean}${!isS ? ' (S)' : ''}${isX ? ' (X)' : ''}`;
+      const clearLegacyNote = isS && hasStandbyNote;
+
+      if (isEnforced && viewMode === 'current') {
+        void submitAmendmentMutation
+          .mutateAsync({
+            category: 'admin_correction',
+            reason: !isS ? 'Added Standby modifier' : 'Removed Standby modifier',
+            lines: [
+              {
+                staffId: staff.id,
+                dutyDate: date,
+                lineAction: 'modify',
+                fromShiftCode: currentCode || clean,
+                toShiftCode: nextVal,
+                notes: clearLegacyNote ? '' : null,
+              },
+            ],
+          })
+          .then(() => showToast(!isS ? 'Standby (S) added ✓' : 'Standby (S) removed ✓'))
+          .catch((err) => handleSaveError(err));
+        return;
+      }
+
+      recordPaintAction({
+        staffId: staff.id,
+        dutyDate: date,
+        prevCode: currentCode,
+        nextCode: nextVal,
+      });
+      upsertMutation.mutate({
+        staffId: staff.id,
+        dutyDate: date,
+        shiftCode: nextVal,
+        ...(clearLegacyNote ? { cellNote: '' } : {}),
+      });
+      return;
+    }
+
+    if (rosterEditMode === 'extended') {
+      if (!WORKING.has(clean)) return;
+      const nextVal = `${clean}${isS ? ' (S)' : ''}${!isX ? ' (X)' : ''}`;
+
+      if (isEnforced && viewMode === 'current') {
+        void submitAmendmentMutation
+          .mutateAsync({
+            category: 'admin_correction',
+            reason: !isX ? 'Added Extended modifier' : 'Removed Extended modifier',
+            lines: [
+              {
+                staffId: staff.id,
+                dutyDate: date,
+                lineAction: 'modify',
+                fromShiftCode: currentCode || clean,
+                toShiftCode: nextVal,
+                notes: null,
+              },
+            ],
+          })
+          .then(() => showToast(!isX ? 'Extended (EX) added ✓' : 'Extended (EX) removed ✓'))
+          .catch((err) => handleSaveError(err));
+        return;
+      }
+
+      recordPaintAction({
+        staffId: staff.id,
+        dutyDate: date,
+        prevCode: currentCode,
+        nextCode: nextVal,
+      });
+      upsertMutation.mutate({ staffId: staff.id, dutyDate: date, shiftCode: nextVal });
+      return;
+    }
+
     if (isEnforced && viewMode === 'current') {
       setAmendModalPrefill({
         staffId: staff.id,
@@ -1083,38 +1172,6 @@ export function RosterPeriodRoute() {
           stageFastEditForKeys(keys, quickPaintCode);
         }
       }
-      return;
-    }
-
-    const WORKING = new Set(['AM', 'PM', 'ON1', 'ON2', 'PN', 'MEDSB']);
-    const raw = (currentCode || '').trim().toUpperCase();
-    const isS = raw.includes('(S)') || raw.endsWith('-S');
-    const isX = raw.includes('(X)') || raw.endsWith('-X');
-    const clean = raw.replace(/\(S\)|-S|\(X\)|-X/g, '').trim();
-
-    if (rosterEditMode === 'standby') {
-      if (!clean || WORKING.has(clean)) return;
-      const nextVal = `${clean}${!isS ? ' (S)' : ''}${isX ? ' (X)' : ''}`;
-      recordPaintAction({
-        staffId: staff.id,
-        dutyDate: date,
-        prevCode: currentCode,
-        nextCode: nextVal,
-      });
-      upsertMutation.mutate({ staffId: staff.id, dutyDate: date, shiftCode: nextVal });
-      return;
-    }
-
-    if (rosterEditMode === 'extended') {
-      if (!WORKING.has(clean)) return;
-      const nextVal = `${clean}${isS ? ' (S)' : ''}${!isX ? ' (X)' : ''}`;
-      recordPaintAction({
-        staffId: staff.id,
-        dutyDate: date,
-        prevCode: currentCode,
-        nextCode: nextVal,
-      });
-      upsertMutation.mutate({ staffId: staff.id, dutyDate: date, shiftCode: nextVal });
       return;
     }
 

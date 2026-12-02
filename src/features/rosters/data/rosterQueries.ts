@@ -726,12 +726,46 @@ export function useSubmitAmendmentMutation(periodId: number) {
         notes: l.notes ?? null,
       }));
 
-      const { data, error } = await supabase.rpc('submit_roster_amendment', {
-        p_period_id: periodId,
-        p_category: payload.category,
-        p_reason: payload.reason,
-        p_lines: formattedLines,
-      });
+      const attemptSubmit = () =>
+        supabase.rpc('submit_roster_amendment', {
+          p_period_id: periodId,
+          p_category: payload.category,
+          p_reason: payload.reason,
+          p_lines: formattedLines,
+        });
+
+      let { data, error } = await attemptSubmit();
+
+      // Auto-register modifier shift codes (e.g. "OFF (S)", "AM (X)") in shift_definitions if FK rejects them
+      if (error && error.code === '23503' && /shift_code_fkey/i.test(error.message ?? '')) {
+        const uniqueCodes = Array.from(
+          new Set(
+            payload.lines
+              .flatMap((l) => [l.fromShiftCode, l.toShiftCode])
+              .map((c) => c.trim())
+              .filter(Boolean),
+          ),
+        );
+        if (uniqueCodes.length > 0) {
+          const { error: defError } = await supabase.from('shift_definitions').upsert(
+            uniqueCodes.map((cleanCode) => {
+              const isBaseMedsb = cleanCode.toUpperCase() === 'MEDSB';
+              return {
+                code: cleanCode,
+                label: isBaseMedsb ? 'Medical Standby' : cleanCode,
+                short_label: cleanCode,
+                color_token: isBaseMedsb ? 'amber' : 'neutral',
+                is_active: isBaseMedsb,
+                sort_order: isBaseMedsb ? 55 : 999,
+              };
+            }),
+            { onConflict: 'code', ignoreDuplicates: true },
+          );
+          if (!defError) {
+            ({ data, error } = await attemptSubmit());
+          }
+        }
+      }
 
       if (error) throw error;
       return data;

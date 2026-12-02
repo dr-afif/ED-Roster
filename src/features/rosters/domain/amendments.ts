@@ -286,6 +286,7 @@ export function validateAdminCorrection(params: {
   toShiftCode: string;
   reason: string;
   notes?: string;
+  allowSameShiftCode?: boolean;
 }): { isValid: boolean; errors: string[]; line?: AmendmentLineItem } {
   const errors: string[] = [];
 
@@ -301,7 +302,7 @@ export function validateAdminCorrection(params: {
     errors.push('Both current and target shift codes are required.');
   }
 
-  if (params.fromShiftCode === params.toShiftCode) {
+  if (!params.allowSameShiftCode && params.fromShiftCode === params.toShiftCode) {
     errors.push('Target shift code must differ from the current shift code.');
   }
 
@@ -322,7 +323,7 @@ export function validateAdminCorrection(params: {
       lineAction: 'modify',
       fromShiftCode: params.fromShiftCode,
       toShiftCode: params.toShiftCode,
-      notes: params.notes?.trim() || null,
+      notes: params.notes === '' ? '' : params.notes?.trim() || null,
     },
   };
 }
