@@ -179,6 +179,7 @@ export function RosterExportModal({
 
     // Calendar rows for MO & EP schedule
     const staffMap = new Map<number, StaffRosterIdentity>();
+    for (const s of allStaffList ?? []) staffMap.set(s.id, s);
     for (const s of staffList) staffMap.set(s.id, s);
 
     const epMap = new Map<string, string>();
@@ -205,8 +206,7 @@ export function RosterExportModal({
             code === 'NIGHT' ||
             code === 'ON' ||
             code === 'ON1' ||
-            code === 'ON2' ||
-            code === 'PN'
+            code === 'ON2'
           ) {
             nightNames.push(name);
           }
@@ -341,6 +341,10 @@ export function RosterExportModal({
         a.download = fileName;
         a.click();
       } else {
+        const mergedCalendarStaffMap = new Map<number, StaffRosterIdentity>();
+        for (const s of allStaffList ?? []) mergedCalendarStaffMap.set(s.id, s);
+        for (const s of staffList) mergedCalendarStaffMap.set(s.id, s);
+
         const { pdfBytes, fileName } = await generateCalendarRosterPdf({
           period: {
             year: periodYear,
@@ -350,7 +354,7 @@ export function RosterExportModal({
           },
           snapshotVersion: periodRevision + 1,
           snapshotType: periodRevision === 0 ? 'initial' : 'amendment',
-          staffList,
+          staffList: Array.from(mergedCalendarStaffMap.values()),
           assignments,
           epAssignments,
           holidays,

@@ -193,8 +193,7 @@ export function RosterCalendarView({
         shift === 'NIGHT' ||
         shift === 'ON' ||
         shift === 'ON1' ||
-        shift === 'ON2' ||
-        shift === 'PN'
+        shift === 'ON2'
       ) {
         dayData.night.push({ id: a.staffId, name, code });
       }

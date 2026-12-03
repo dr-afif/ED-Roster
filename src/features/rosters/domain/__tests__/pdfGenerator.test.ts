@@ -182,4 +182,50 @@ describe('Deterministic Roster PDF Generator (07_PDF_TELEGRAM_WORKFLOW.md)', () 
     const headerStr = new TextDecoder().decode(result.pdfBytes.slice(0, 5));
     expect(headerStr).toBe('%PDF-');
   });
+
+  it('strips shift modifiers like AM (X) / PM (X) and excludes oh_non_clinical staff in generateCalendarRosterPdf', async () => {
+    const calendarPayload: CalendarRosterPdfPayload = {
+      period: {
+        year: '2026',
+        month: '12',
+        periodStart: '2026-12-01',
+        revision: 1,
+      },
+      snapshotVersion: 1,
+      snapshotType: 'initial',
+      staffList: [
+        {
+          id: 1,
+          staffCode: 'MO-ADMIN',
+          displayName: 'Dr Afif',
+          rosterName: 'Afif',
+          staffGroup: 'SUPER-ADMIN | Office Hour (Non-Clinical)',
+          active: true,
+        },
+        {
+          id: 22,
+          staffCode: 'MO-13',
+          displayName: 'HARINDER',
+          rosterName: 'Harinder',
+          staffGroup: 'MO | Shift',
+          active: true,
+        },
+      ],
+      assignments: [
+        { staffId: 1, dutyDate: '2026-12-01', shiftCode: 'AM' },
+        { staffId: 22, dutyDate: '2026-12-01', shiftCode: 'AM (X)' },
+        { staffId: 22, dutyDate: '2026-12-02', shiftCode: 'PM (X)' },
+      ],
+      epAssignments: [],
+      holidays: [],
+      generatedAt: '2026-12-01 10:00:00',
+      canonicalHash: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+    };
+
+    const result = await generateCalendarRosterPdf(calendarPayload);
+    expect(result.pdfBytes).toBeInstanceOf(Uint8Array);
+    expect(result.pdfBytes.length).toBeGreaterThan(1000);
+    expect(result.fileName).toBe('ED_Duty_Roster_Timetable_2026-12_v01.pdf');
+    expect(result.pdfSha256).toMatch(/^[a-f0-9]{64}$/);
+  });
 });

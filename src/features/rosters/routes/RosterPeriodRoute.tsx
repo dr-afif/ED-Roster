@@ -223,7 +223,12 @@ export function RosterPeriodRoute() {
 
   // Queries
   const { data: periodRow, isLoading: isPeriodLoading } = useRosterPeriodQuery(yyyy, mm);
-  const { data: staffList = [], isLoading: isStaffLoading } = useRosterStaffQuery();
+  const {
+    data: staffList = [],
+    isLoading: isStaffLoading,
+    isFetching: isStaffFetching = false,
+    refetch: refetchStaffList,
+  } = useRosterStaffQuery();
   const { data: rawShiftDefinitions = [] } = useShiftDefinitionsQuery();
   const shiftDefinitions = useMemo(() => {
     if (rawShiftDefinitions.some((s) => s.code.toUpperCase() === 'MEDSB')) {
@@ -438,9 +443,34 @@ export function RosterPeriodRoute() {
     if (!periodStart || !periodEnd) return staffList;
     const assignedStaffIds = new Set(activeAssignments.map((a) => a.staffId));
     return staffList.filter(
-      (s) => isStaffInServiceDuringPeriod(s, periodStart, periodEnd) || assignedStaffIds.has(s.id),
+      (s) =>
+        (s.active !== false && isStaffInServiceDuringPeriod(s, periodStart, periodEnd)) ||
+        assignedStaffIds.has(s.id),
     );
   }, [staffList, periodDates, activeAssignments]);
+
+  const lastRefetchedMissingStaffKeyRef = useRef<string>('');
+  useEffect(() => {
+    if (isStaffLoading || isStaffFetching || typeof refetchStaffList !== 'function') return;
+    const knownIds = new Set(staffList.map((s) => s.id));
+    const missingIds = Array.from(
+      new Set(
+        activeAssignments
+          .map((a) => a.staffId)
+          .filter((id) => Number.isFinite(id) && id > 0 && !knownIds.has(id)),
+      ),
+    ).sort((a, b) => a - b);
+
+    if (missingIds.length === 0) {
+      lastRefetchedMissingStaffKeyRef.current = '';
+      return;
+    }
+
+    const missingKey = missingIds.join(',');
+    if (missingKey === lastRefetchedMissingStaffKeyRef.current) return;
+    lastRefetchedMissingStaffKeyRef.current = missingKey;
+    void refetchStaffList();
+  }, [activeAssignments, staffList, isStaffLoading, isStaffFetching, refetchStaffList]);
 
   const moStaffList = useMemo(
     () =>
@@ -464,10 +494,15 @@ export function RosterPeriodRoute() {
     [periodStaffList],
   );
 
-  const calendarStaffList = useMemo(
-    () => [...moStaffList, ...epStaffList.filter((ep) => !moStaffList.some((m) => m.id === ep.id))],
-    [moStaffList, epStaffList],
-  );
+  const calendarStaffList = useMemo(() => {
+    const byId = new Map<number, StaffRosterIdentity>();
+    for (const s of [...moStaffList, ...epStaffList, ...periodStaffList]) {
+      if (!byId.has(s.id)) {
+        byId.set(s.id, s);
+      }
+    }
+    return Array.from(byId.values());
+  }, [moStaffList, epStaffList, periodStaffList]);
 
   const enrichedDisplay = useMemo(
     () =>

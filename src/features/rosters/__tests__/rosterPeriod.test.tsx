@@ -8,6 +8,15 @@ import { AuthContext, type AuthBoundaryState } from '@/platform/auth/authContext
 const mockUpsertMutate = vi.fn();
 const mockDeleteMutate = vi.fn();
 const mockBatchSaveDraftMutate = vi.fn();
+const mockRefetchStaffList = vi.fn();
+let extraDraftAssignments: Array<{
+  id: number;
+  period_id: number;
+  staff_id: number;
+  duty_date: string;
+  shift_code: string;
+  row_revision: number;
+}> = [];
 
 vi.mock('../data/rosterQueries', () => ({
   usePeriodShiftRequestsQuery: () => ({ data: [], isLoading: false }),
@@ -28,6 +37,8 @@ vi.mock('../data/rosterQueries', () => ({
       active_rule_version_id: 1,
     },
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useAllRosterPeriodsQuery: () => ({
@@ -63,6 +74,8 @@ vi.mock('../data/rosterQueries', () => ({
       },
     ],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useShiftDefinitionsQuery: () => ({
@@ -117,6 +130,8 @@ vi.mock('../data/rosterQueries', () => ({
       },
     ],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useShiftSemanticsQuery: () => ({
@@ -165,6 +180,8 @@ vi.mock('../data/rosterQueries', () => ({
       },
     ],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useRuleVersionQuery: () => ({
@@ -187,6 +204,8 @@ vi.mock('../data/rosterQueries', () => ({
       },
     },
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useUpdateRuleVersionMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
@@ -210,6 +229,8 @@ vi.mock('../data/rosterQueries', () => ({
       },
     ],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useDraftAssignmentsQuery: () => ({
@@ -230,6 +251,7 @@ vi.mock('../data/rosterQueries', () => ({
         shift_code: 'PM',
         row_revision: 1,
       },
+      ...extraDraftAssignments,
     ],
     isLoading: false,
     isFetching: false,
@@ -238,6 +260,8 @@ vi.mock('../data/rosterQueries', () => ({
   usePublicHolidaysQuery: () => ({
     data: [{ holiday_date: '2027-01-01', name: "New Year's Day" }],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useUpsertDraftAssignmentMutation: () => ({
@@ -255,11 +279,15 @@ vi.mock('../data/rosterQueries', () => ({
   usePlannedAssignmentsQuery: () => ({
     data: [],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useAmendmentEventsQuery: () => ({
     data: [],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   usePublishRosterMutation: () => ({
@@ -285,6 +313,8 @@ vi.mock('../data/rosterQueries', () => ({
   useRosterEpAssignmentsQuery: () => ({
     data: [],
     isLoading: false,
+    isFetching: false,
+    refetch: mockRefetchStaffList,
     error: null,
   }),
   useUpsertEpAssignmentMutation: () => ({
@@ -442,5 +472,59 @@ describe('RosterPeriodRoute (Draft Workspace & Rules Engine UI)', () => {
       },
       expect.any(Object),
     );
+  });
+
+  it('refetches staffList once when activeAssignments contains a staffId missing from cached staffList', () => {
+    mockRefetchStaffList.mockClear();
+    extraDraftAssignments = [
+      {
+        id: 103,
+        period_id: 1,
+        staff_id: 22,
+        duty_date: '2027-01-05',
+        shift_code: 'AM (X)',
+        row_revision: 1,
+      },
+    ];
+
+    try {
+      const { rerender } = renderRosterWorkspace('owner');
+      expect(mockRefetchStaffList).toHaveBeenCalledTimes(1);
+
+      // Re-render with the same missing staffId should not trigger a second refetch loop
+      rerender(
+        <QueryClientProvider client={new QueryClient()}>
+          <AuthContext.Provider
+            value={{
+              status: 'authenticated',
+              user: {
+                authUserId: 'auth-owner',
+                email: 'owner@example.com',
+                role: 'owner',
+                staffId: 1,
+                staffCode: 'MO-01',
+                displayName: 'Dr Muhammad Afif',
+                rosterName: 'Dr Afif',
+              },
+              unapprovedReason: null,
+              unapprovedEmail: null,
+              errorMessage: null,
+              retryBootstrap: vi.fn(),
+              signInWithGoogle: vi.fn(),
+              signOut: vi.fn(),
+            }}
+          >
+            <MemoryRouter initialEntries={['/rosters/2027/01']}>
+              <Routes>
+                <Route path="/rosters/:yyyy/:mm" element={<RosterPeriodRoute />} />
+              </Routes>
+            </MemoryRouter>
+          </AuthContext.Provider>
+        </QueryClientProvider>,
+      );
+      expect(mockRefetchStaffList).toHaveBeenCalledTimes(1);
+    } finally {
+      extraDraftAssignments = [];
+    }
   });
 });

@@ -499,4 +499,40 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     expect(screen.getByText('ClinOH')).toBeInTheDocument();
     expect(screen.queryByText('NonClin')).toBeNull();
   });
+
+  it('excludes post-night (PN) shifts from the NIGHT column in RosterCalendarView', () => {
+    render(
+      <RosterCalendarView
+        periodDates={['2027-01-01']}
+        staffList={[
+          {
+            id: 2,
+            staffCode: 'MO-02',
+            rosterName: 'Dr Siti',
+            displayName: 'Dr Siti Aminah',
+            staffGroup: 'MO | Shift',
+            active: true,
+          },
+          {
+            id: 3,
+            staffCode: 'MO-03',
+            rosterName: 'Dr Tan',
+            displayName: 'Dr Tan Wei',
+            staffGroup: 'MO | Shift',
+            active: true,
+          },
+        ]}
+        assignments={[
+          { staffId: 2, dutyDate: '2027-01-01', shiftCode: 'ON1' },
+          { staffId: 3, dutyDate: '2027-01-01', shiftCode: 'PN' },
+        ]}
+        epAssignments={[]}
+        holidays={[]}
+        isEditable={false}
+      />,
+    );
+
+    expect(screen.getByText('Siti')).toBeInTheDocument();
+    expect(screen.queryByText('Tan')).toBeNull();
+  });
 });

@@ -2,7 +2,7 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import { computeSha256Hex } from '@/shared/crypto/sha256';
 import { stripShiftModifiers } from '@/shared/ui';
 import type { ShiftDefinitionRow } from '../data/rosterQueries';
-import type { Assignment, StaffRosterIdentity } from './types';
+import { getMoWorkMode, type Assignment, type StaffRosterIdentity } from './types';
 
 export interface RosterPdfPayload {
   period: {
@@ -507,16 +507,18 @@ export async function generateCalendarRosterPdf(
     const day = moDaily.get(a.dutyDate);
     if (!day) continue;
     const staff = staffMap.get(a.staffId);
+    const workMode = getMoWorkMode(staff?.staffGroup);
+    if (workMode === 'oh_non_clinical') continue;
     const name = staff ? staff.rosterName || staff.displayName : `Dr ${a.staffId}`;
-    const code = (a.shiftCode || '').toUpperCase().trim();
-    if (code === 'AM') day.am.push(name);
+    const { cleanShift: code } = stripShiftModifiers(a.shiftCode);
+    if (code === 'AM' || (workMode === 'oh_clinical' && code === 'OH')) day.am.push(name);
     else if (code === 'PM') day.pm.push(name);
     else if (
       code === 'ND' ||
       code === 'NIGHT' ||
+      code === 'ON' ||
       code === 'ON1' ||
-      code === 'ON2' ||
-      code === 'PN'
+      code === 'ON2'
     ) {
       day.night.push(name);
     }

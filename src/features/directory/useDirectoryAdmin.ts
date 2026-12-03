@@ -218,6 +218,7 @@ export function useCreateStaffMemberMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['staff_directory'] });
+      queryClient.invalidateQueries({ queryKey: ['rosters'] });
     },
   });
 }
@@ -246,6 +247,7 @@ export function useUpdateAllowlistStatusMutation() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['staff_directory'] });
+      queryClient.invalidateQueries({ queryKey: ['rosters'] });
     },
   });
 }

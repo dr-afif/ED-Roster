@@ -169,7 +169,6 @@ export function useRosterStaffQuery() {
         .select(
           'id, staff_code, roster_name, display_name, staff_group, active, start_date, end_date',
         )
-        .eq('active', true)
         .order('id', { ascending: true });
 
       if (error) throw error;
@@ -238,7 +237,8 @@ export function useRosterStaffQuery() {
         },
       );
     },
-    staleTime: 1000 * 60 * 5,
+    staleTime: 1000 * 30,
+    refetchOnWindowFocus: true,
   });
 }
 

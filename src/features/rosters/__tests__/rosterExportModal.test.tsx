@@ -220,4 +220,87 @@ describe('RosterExportModal & livePdfExport', () => {
     expect(screen.getByText('EP')).toBeDefined();
     expect(screen.getByText('EP+')).toBeDefined();
   });
+
+  it('resolves assigned staff names from allStaffList in MO & EP ROSTER export instead of Dr <id>', async () => {
+    const user = userEvent.setup();
+    const exportSpy = vi
+      .spyOn(livePdfExport, 'openLiveRosterPdfExport')
+      .mockImplementation(() => {});
+
+    try {
+      render(
+        <RosterExportModal
+          isOpen={true}
+          onClose={vi.fn()}
+          periodYear="2026"
+          periodMonth="12"
+          periodStart="2026-12-01"
+          periodRevision={1}
+          staffList={dummyStaff}
+          allStaffList={[
+            ...dummyStaff,
+            {
+              id: 22,
+              staffCode: 'MO-13',
+              displayName: 'HARINDER',
+              rosterName: 'Harinder',
+              staffGroup: 'MO | Shift',
+              active: true,
+              mobileNumber: null,
+            },
+          ]}
+          assignments={[{ staffId: 22, dutyDate: '2026-12-01', shiftCode: 'AM (X)' }]}
+          shiftDefinitions={dummyShifts}
+        />,
+      );
+
+      await user.click(screen.getByText('EP & MO Roster'));
+      await user.click(screen.getByRole('button', { name: /Print \/ Live Layout/i }));
+
+      expect(exportSpy).toHaveBeenCalledTimes(1);
+      const arg = exportSpy.mock.calls[0]?.[0];
+      expect(arg?.rosterType).toBe('MO & EP ROSTER');
+      expect(arg?.rows?.[0]?.moAm).toContain('Harinder');
+      expect(arg?.rows?.[0]?.moAm).not.toContain('Dr 22');
+    } finally {
+      exportSpy.mockRestore();
+    }
+  });
+
+  it('excludes post-night (PN) shifts from moNight in MO & EP ROSTER export while keeping ON1', async () => {
+    const user = userEvent.setup();
+    const exportSpy = vi
+      .spyOn(livePdfExport, 'openLiveRosterPdfExport')
+      .mockImplementation(() => {});
+
+    try {
+      render(
+        <RosterExportModal
+          isOpen={true}
+          onClose={vi.fn()}
+          periodYear="2027"
+          periodMonth="01"
+          periodStart="2027-01-01"
+          periodRevision={1}
+          staffList={dummyStaff}
+          assignments={[
+            { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'ON1' },
+            { staffId: 2, dutyDate: '2027-01-01', shiftCode: 'PN' },
+          ]}
+          shiftDefinitions={dummyShifts}
+        />,
+      );
+
+      await user.click(screen.getByText('EP & MO Roster'));
+      await user.click(screen.getByRole('button', { name: /Print \/ Live Layout/i }));
+
+      expect(exportSpy).toHaveBeenCalledTimes(1);
+      const arg = exportSpy.mock.calls[0]?.[0];
+      expect(arg?.rosterType).toBe('MO & EP ROSTER');
+      expect(arg?.rows?.[0]?.moNight).toContain('Dr Afif');
+      expect(arg?.rows?.[0]?.moNight).not.toContain('Dr Siti');
+    } finally {
+      exportSpy.mockRestore();
+    }
+  });
 });
