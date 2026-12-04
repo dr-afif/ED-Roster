@@ -3,6 +3,8 @@ import {
   Calendar,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   Edit3,
@@ -136,6 +138,32 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
   // Selected Doctor for Personal View (owner can inspect any doctor, doctor inspects self)
   const [selectedStaffId, setSelectedStaffId] = useState<number | null>(myStaffId || null);
   const currentViewStaffId = canManageGhkaMemos && selectedStaffId ? selectedStaffId : myStaffId;
+
+  // Selected MO for Mobile Annual Replacement Matrix (1 MO at a time on < md)
+  const [mobileMatrixStaffId, setMobileMatrixStaffId] = useState<number | null>(null);
+  const selectedMobileMatrixDoc = useMemo(() => {
+    if (activeStaffList.length === 0) return null;
+    if (mobileMatrixStaffId != null) {
+      const found = activeStaffList.find((s) => s.id === mobileMatrixStaffId);
+      if (found) return found;
+    }
+    return activeStaffList[0] ?? null;
+  }, [activeStaffList, mobileMatrixStaffId]);
+
+  const selectedMobileMatrixIndex = useMemo(() => {
+    if (!selectedMobileMatrixDoc) return -1;
+    return activeStaffList.findIndex((s) => s.id === selectedMobileMatrixDoc.id);
+  }, [activeStaffList, selectedMobileMatrixDoc]);
+
+  const handleStepMobileMatrixMo = (delta: -1 | 1) => {
+    if (activeStaffList.length <= 1 || selectedMobileMatrixIndex < 0) return;
+    const nextIdx =
+      (selectedMobileMatrixIndex + delta + activeStaffList.length) % activeStaffList.length;
+    const nextDoc = activeStaffList[nextIdx];
+    if (nextDoc) {
+      setMobileMatrixStaffId(nextDoc.id);
+    }
+  };
 
   const currentDoctorProfile = useMemo(() => {
     return staffList.find((s) => s.id === currentViewStaffId) || null;
@@ -592,13 +620,13 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
               </div>
 
               <div className="overflow-x-auto p-0 no-scrollbar">
-                <table className="w-full text-left border-separate border-spacing-0">
+                <table className="w-full table-fixed text-left border-separate border-spacing-0">
                   <thead>
                     <tr className="bg-[#FAF8F5]">
-                      <th className="sticky left-0 z-20 bg-[#FAF8F5] py-2 px-3 text-[9.5px] font-extrabold text-[#78716C] uppercase tracking-wider border-b border-[#E7E5E4] border-r min-w-[140px]">
+                      <th className="sticky left-0 z-20 bg-[#FAF8F5] py-2 px-3 text-[9.5px] font-extrabold text-[#78716C] uppercase tracking-wider border-b border-[#E7E5E4] border-r">
                         Holiday
                       </th>
-                      <th className="py-2 px-3 text-[9.5px] font-extrabold text-[#18181B] uppercase tracking-wider border-b border-[#E7E5E4] text-center min-w-[130px]">
+                      <th className="py-2 px-2.5 text-[9.5px] font-extrabold text-[#18181B] uppercase tracking-wider border-b border-[#E7E5E4] text-center w-[136px] sm:w-[165px]">
                         {currentDoctorProfile?.rosterName ||
                           user?.rosterName ||
                           getDoctorShortLabel(currentDoctorProfile?.name || user?.displayName)}
@@ -624,8 +652,8 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
 
                           return (
                             <tr key={`ob-${idx}`} className="hover:bg-[#FAF8F5]/60 transition">
-                              <td className="sticky left-0 z-10 bg-white py-2 px-3 border-r border-[#EFECE6] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)]">
-                                <p className="text-[11px] font-extrabold text-[#18181B] truncate">
+                              <td className="sticky left-0 z-10 bg-white py-2 px-3 border-r border-[#EFECE6] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] align-middle">
+                                <p className="text-[11px] font-extrabold text-[#18181B] whitespace-normal break-words leading-snug">
                                   Carry-Forward Opening
                                 </p>
                                 <p className="text-[9.5px] text-[#78716C] font-semibold">
@@ -634,16 +662,16 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                               </td>
                               <td
                                 onClick={() => setDetailCredit(c)}
-                                className="py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] cursor-pointer"
+                                className="w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] cursor-pointer"
                               >
                                 {!isUsed ? (
-                                  <div className="mx-auto max-w-[160px] rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-[9.5px] leading-tight text-[#92400E] shadow-2xs">
+                                  <div className="mx-auto max-w-[124px] sm:max-w-[150px] rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-[9.5px] leading-tight text-[#92400E] shadow-2xs">
                                     <div className="font-extrabold">Opening Credit</div>
                                     <div className="font-bold opacity-85">Unclaimed</div>
                                   </div>
                                 ) : (
                                   <div
-                                    className={`mx-auto max-w-[160px] rounded-lg border px-2 py-1 text-[9.5px] leading-tight shadow-2xs ${
+                                    className={`mx-auto max-w-[124px] sm:max-w-[150px] rounded-lg border px-2 py-1 text-[9.5px] leading-tight shadow-2xs ${
                                       isMemoSubmitted
                                         ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#166534]'
                                         : 'border-[#FDBA74] bg-[#FFF7ED] text-[#C2410C]'
@@ -675,13 +703,13 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                       return (
                         <tr key={row.date} className="hover:bg-[#FAF8F5]/60 transition">
                           <td
-                            className="sticky left-0 z-10 bg-white py-2 px-3 border-r border-[#EFECE6] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] max-w-[200px]"
+                            className="sticky left-0 z-10 bg-white py-2 px-3 border-r border-[#EFECE6] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] align-middle"
                             title={row.name}
                           >
-                            <p className="text-[11px] font-extrabold text-[#18181B] truncate">
+                            <p className="text-[11px] font-extrabold text-[#18181B] whitespace-normal break-words leading-snug">
                               {row.name}
                             </p>
-                            <p className="text-[9.5px] text-[#78716C] font-semibold">
+                            <p className="text-[9.5px] text-[#78716C] font-semibold mt-0.5">
                               {formattedDate}
                             </p>
                           </td>
@@ -693,7 +721,7 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                                 cellData.classification.category === 'official_ph_off'
                               ) {
                                 return (
-                                  <td className="py-1.5 px-2 text-center align-middle border-b border-[#EFECE6]">
+                                  <td className="w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6]">
                                     <span className="text-[9.5px] font-extrabold text-[#57534E] bg-[#F5F5F4] border border-[#E7E5E4] px-2 py-0.5 rounded-md">
                                       HKA
                                     </span>
@@ -706,7 +734,7 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                                   cellData.classification.normalizedShift === 'MC')
                               ) {
                                 return (
-                                  <td className="py-1.5 px-2 text-center align-middle border-b border-[#EFECE6]">
+                                  <td className="w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6]">
                                     <span className="text-[9.5px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-md">
                                       MC
                                     </span>
@@ -714,7 +742,7 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                                 );
                               }
                               return (
-                                <td className="py-2 px-2 bg-[#FAF8F5]/40 text-center border-b border-[#EFECE6]">
+                                <td className="w-[136px] sm:w-[165px] py-2 px-2 bg-[#FAF8F5]/40 text-center align-middle border-b border-[#EFECE6]">
                                   <span className="text-[10.5px] text-[#D6D3D1] font-medium">
                                     —
                                   </span>
@@ -732,11 +760,11 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                               return (
                                 <td
                                   onClick={() => matchedRecord && setDetailCredit(matchedRecord)}
-                                  className={`py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] ${
+                                  className={`w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] ${
                                     matchedRecord ? 'cursor-pointer' : ''
                                   }`}
                                 >
-                                  <div className="mx-auto max-w-[160px] rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-[9.5px] leading-tight text-[#92400E] shadow-2xs">
+                                  <div className="mx-auto max-w-[124px] sm:max-w-[150px] rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-[9.5px] leading-tight text-[#92400E] shadow-2xs">
                                     <div className="font-extrabold">
                                       Worked {classification.normalizedShift}
                                     </div>
@@ -761,10 +789,10 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
                             return (
                               <td
                                 onClick={() => setDetailCredit(matchedRecord)}
-                                className="py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] cursor-pointer"
+                                className="w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] cursor-pointer"
                               >
                                 <div
-                                  className={`mx-auto max-w-[160px] rounded-lg border px-2 py-1 text-[9.5px] leading-tight shadow-2xs transition-colors ${cardTone}`}
+                                  className={`mx-auto max-w-[124px] sm:max-w-[150px] rounded-lg border px-2 py-1 text-[9.5px] leading-tight shadow-2xs transition-colors ${cardTone}`}
                                 >
                                   <div className="font-extrabold">
                                     Worked {classification.normalizedShift}
@@ -1178,188 +1206,453 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
               </span>
             </div>
 
-            <div className="max-h-[68vh] overflow-auto p-0 no-scrollbar">
-              {matrixRows.length === 0 ? (
-                <div className="flex flex-col items-center justify-center text-[#78716C] p-8 text-center gap-2">
-                  <Info className="w-7 h-7 text-[#A8A29E]" />
-                  <p className="text-xs font-bold">No public holidays found for {activeYear}.</p>
-                </div>
-              ) : (
-                <table className="w-full text-left border-separate border-spacing-0">
-                  <thead>
-                    <tr className="bg-[#FAF8F5]">
-                      <th className="sticky top-0 left-0 z-30 bg-[#FAF8F5] py-2 px-2.5 text-[9.5px] font-extrabold text-[#78716C] uppercase tracking-wider border-b border-[#E7E5E4] border-r w-28 md:w-36 min-w-[120px] truncate align-bottom">
-                        Holiday
-                      </th>
-                      {activeStaffList.map((doc) => {
-                        const summary = summaries.find((s) => s.staffId === doc.id);
-                        const unusedGhka = summary?.outstanding ?? 0;
-                        return (
-                          <th
-                            key={doc.id}
-                            className="sticky top-0 z-20 bg-[#FAF8F5] py-1.5 px-1 text-[9.5px] font-extrabold text-[#18181B] uppercase tracking-wider border-b border-[#E7E5E4] text-center min-w-[76px] w-[76px]"
-                            title={`${doc.name} — ${unusedGhka} unused GHKA`}
+            {matrixRows.length === 0 ? (
+              <div className="flex flex-col items-center justify-center text-[#78716C] p-8 text-center gap-2">
+                <Info className="w-7 h-7 text-[#A8A29E]" />
+                <p className="text-xs font-bold">No public holidays found for {activeYear}.</p>
+              </div>
+            ) : (
+              <>
+                {/* Mobile Single-MO View (< md): Holiday column + compact Selected MO column */}
+                <div className="md:hidden" data-testid="mobile-annual-matrix">
+                  {selectedMobileMatrixDoc && (
+                    <>
+                      <div className="border-b border-[#EFECE6] bg-white px-3 py-2.5 space-y-2">
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            aria-label="Previous MO"
+                            disabled={activeStaffList.length <= 1}
+                            onClick={() => handleStepMobileMatrixMo(-1)}
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-40 cursor-pointer"
                           >
-                            <div className="mb-1 flex justify-center">
-                              <span
-                                className={`inline-flex items-center justify-center rounded-full border px-1.5 py-[1px] text-[9px] font-extrabold tabular-nums leading-tight ${
-                                  unusedGhka > 0
-                                    ? 'border-[#FDE68A] bg-[#FEF3C7] text-[#92400E]'
-                                    : 'border-[#E7E5E4] bg-white text-[#A8A29E]'
-                                }`}
-                                title={`${unusedGhka} unused GHKA`}
-                              >
-                                {unusedGhka}
-                              </span>
-                            </div>
-                            <span className="block truncate">
-                              {doc.rosterName || getDoctorShortLabel(doc.name)}
-                            </span>
-                          </th>
-                        );
-                      })}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EFECE6]">
-                    {matrixRows.map((row) => {
-                      const d = new Date(row.date);
-                      const formattedDate = Number.isNaN(d.getTime())
-                        ? row.date
-                        : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+                            <ChevronLeft className="h-4 w-4" />
+                          </button>
 
-                      return (
-                        <tr key={row.date} className="hover:bg-[#FAF8F5]/60 transition">
-                          <td
-                            className="sticky left-0 z-10 bg-white py-1.5 px-2.5 border-r border-[#EFECE6] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] truncate min-w-[120px]"
-                            title={row.name}
+                          <select
+                            aria-label="Select MO for mobile annual matrix"
+                            value={selectedMobileMatrixDoc.id}
+                            onChange={(e) => setMobileMatrixStaffId(Number(e.target.value) || null)}
+                            className="min-w-0 flex-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1.5 text-xs font-extrabold text-[#18181B] outline-none focus:border-[#0F766E] focus:bg-white cursor-pointer"
                           >
-                            <p className="text-[10.5px] font-extrabold text-[#18181B] truncate">
-                              {row.name}
-                            </p>
-                            <p className="text-[9.5px] text-[#78716C] font-semibold">
-                              {formattedDate}
-                            </p>
-                          </td>
-                          {activeStaffList.map((doc) => {
-                            const cellData = row.doctors[doc.id];
-
-                            if (!cellData || !cellData.classification.earnsCredit) {
-                              if (
-                                cellData &&
-                                cellData.classification.category === 'official_ph_off'
-                              ) {
-                                return (
-                                  <td
-                                    key={doc.id}
-                                    className="py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[76px]"
-                                  >
-                                    <span className="text-[9px] font-extrabold text-[#57534E] bg-[#F5F5F4] border border-[#E7E5E4] px-1.5 py-0.5 rounded-md">
-                                      HKA
-                                    </span>
-                                  </td>
-                                );
-                              }
-                              if (
-                                cellData &&
-                                (cellData.classification.category === 'mc' ||
-                                  cellData.classification.normalizedShift === 'MC')
-                              ) {
-                                return (
-                                  <td
-                                    key={doc.id}
-                                    className="py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[76px]"
-                                  >
-                                    <span className="text-[9px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-md">
-                                      MC
-                                    </span>
-                                  </td>
-                                );
-                              }
+                            {activeStaffList.map((doc) => {
+                              const unused =
+                                summaries.find((s) => s.staffId === doc.id)?.outstanding ?? 0;
+                              const label = doc.rosterName || getDoctorShortLabel(doc.name);
                               return (
-                                <td
-                                  key={doc.id}
-                                  className="py-1.5 px-1 bg-[#FAF8F5]/40 text-center border-b border-[#EFECE6] min-w-[76px]"
-                                >
-                                  <span className="text-[10px] text-[#D6D3D1] font-medium">—</span>
-                                </td>
+                                <option key={doc.id} value={doc.id}>
+                                  {label} ({unused} unclaimed)
+                                </option>
                               );
-                            }
+                            })}
+                          </select>
 
-                            const classification = cellData.classification;
-                            const matchedRecord = cellData.matchedRecord;
-                            const isUsed = matchedRecord?.status === 'USED';
-                            const memoKey = `${doc.id}_${matchedRecord?.matchedGhkaDate}`;
-                            const isMemoSubmitted = Boolean(memoSubmissionsMap.get(memoKey));
+                          <button
+                            type="button"
+                            aria-label="Next MO"
+                            disabled={activeStaffList.length <= 1}
+                            onClick={() => handleStepMobileMatrixMo(1)}
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-[#EFECE6] disabled:opacity-40 cursor-pointer"
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </button>
+                        </div>
 
-                            if (!isUsed || !matchedRecord?.matchedGhkaDate) {
+                        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
+                          {activeStaffList.map((doc) => {
+                            const isSelected = doc.id === selectedMobileMatrixDoc.id;
+                            const unused =
+                              summaries.find((s) => s.staffId === doc.id)?.outstanding ?? 0;
+                            const shortName = doc.rosterName || getDoctorShortLabel(doc.name);
+                            return (
+                              <button
+                                key={doc.id}
+                                type="button"
+                                onClick={() => setMobileMatrixStaffId(doc.id)}
+                                className={`inline-flex shrink-0 items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                  isSelected
+                                    ? 'border-[#0F766E] bg-[#0F766E] text-white shadow-2xs'
+                                    : 'border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] hover:bg-[#EFECE6]'
+                                }`}
+                              >
+                                <span>{shortName}</span>
+                                <span
+                                  className={`rounded-full px-1.5 py-[1px] text-[9px] tabular-nums ${
+                                    isSelected
+                                      ? 'bg-white/20 text-white'
+                                      : unused > 0
+                                        ? 'bg-[#FEF3C7] text-[#92400E]'
+                                        : 'bg-white text-[#78716C]'
+                                  }`}
+                                >
+                                  {unused}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="max-h-[68vh] overflow-y-auto no-scrollbar">
+                        <table className="w-full table-fixed text-left border-separate border-spacing-0">
+                          <thead>
+                            <tr className="bg-[#FAF8F5]">
+                              <th className="sticky top-0 z-20 bg-[#FAF8F5] py-2 px-3 text-[9.5px] font-extrabold text-[#78716C] uppercase tracking-wider border-b border-r border-[#E7E5E4]">
+                                Holiday
+                              </th>
+                              <th className="sticky top-0 z-20 w-[136px] sm:w-[165px] bg-[#FAF8F5] py-2 px-2.5 text-[9.5px] font-extrabold text-[#18181B] uppercase tracking-wider border-b border-[#E7E5E4] text-center">
+                                {(() => {
+                                  const unused =
+                                    summaries.find((s) => s.staffId === selectedMobileMatrixDoc.id)
+                                      ?.outstanding ?? 0;
+                                  return (
+                                    <div className="inline-flex items-center justify-center gap-1.5 max-w-full">
+                                      <span className="truncate">
+                                        {selectedMobileMatrixDoc.rosterName ||
+                                          getDoctorShortLabel(selectedMobileMatrixDoc.name)}
+                                      </span>
+                                      <span
+                                        className={`inline-flex shrink-0 items-center justify-center rounded-full border px-1.5 py-[1px] text-[9px] font-extrabold tabular-nums leading-tight ${
+                                          unused > 0
+                                            ? 'border-[#FDE68A] bg-[#FEF3C7] text-[#92400E]'
+                                            : 'border-[#E7E5E4] bg-white text-[#A8A29E]'
+                                        }`}
+                                      >
+                                        {unused}
+                                      </span>
+                                    </div>
+                                  );
+                                })()}
+                              </th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#EFECE6]">
+                            {matrixRows.map((row) => {
+                              const d = new Date(row.date);
+                              const formattedDate = Number.isNaN(d.getTime())
+                                ? row.date
+                                : d.toLocaleDateString('en-GB', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                  });
+                              const cellData = row.doctors[selectedMobileMatrixDoc.id];
+
+                              return (
+                                <tr key={row.date} className="hover:bg-[#FAF8F5]/60 transition">
+                                  <td
+                                    className="bg-white py-2 px-3 border-r border-b border-[#EFECE6] align-middle"
+                                    title={row.name}
+                                  >
+                                    <p className="text-[11px] font-extrabold text-[#18181B] whitespace-normal break-words leading-snug">
+                                      {row.name}
+                                    </p>
+                                    <p className="text-[9.5px] text-[#78716C] font-semibold mt-0.5">
+                                      {formattedDate}
+                                    </p>
+                                  </td>
+
+                                  {(() => {
+                                    if (!cellData || !cellData.classification.earnsCredit) {
+                                      if (
+                                        cellData &&
+                                        cellData.classification.category === 'official_ph_off'
+                                      ) {
+                                        return (
+                                          <td className="w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6]">
+                                            <span className="text-[9.5px] font-extrabold text-[#57534E] bg-[#F5F5F4] border border-[#E7E5E4] px-2 py-0.5 rounded-md">
+                                              HKA
+                                            </span>
+                                          </td>
+                                        );
+                                      }
+                                      if (
+                                        cellData &&
+                                        (cellData.classification.category === 'mc' ||
+                                          cellData.classification.normalizedShift === 'MC')
+                                      ) {
+                                        return (
+                                          <td className="w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6]">
+                                            <span className="text-[9.5px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 px-2 py-0.5 rounded-md">
+                                              MC
+                                            </span>
+                                          </td>
+                                        );
+                                      }
+                                      return (
+                                        <td className="w-[136px] sm:w-[165px] py-2 px-2 bg-[#FAF8F5]/40 text-center align-middle border-b border-[#EFECE6]">
+                                          <span className="text-[10.5px] text-[#D6D3D1] font-medium">
+                                            —
+                                          </span>
+                                        </td>
+                                      );
+                                    }
+
+                                    const classification = cellData.classification;
+                                    const matchedRecord = cellData.matchedRecord;
+                                    const isUsed = matchedRecord?.status === 'USED';
+                                    const memoKey = `${selectedMobileMatrixDoc.id}_${matchedRecord?.matchedGhkaDate}`;
+                                    const isMemoSubmitted = Boolean(
+                                      memoSubmissionsMap.get(memoKey),
+                                    );
+
+                                    if (!isUsed || !matchedRecord?.matchedGhkaDate) {
+                                      return (
+                                        <td
+                                          onClick={() =>
+                                            matchedRecord && setDetailCredit(matchedRecord)
+                                          }
+                                          className={`w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] ${
+                                            matchedRecord ? 'cursor-pointer' : ''
+                                          }`}
+                                        >
+                                          <div className="mx-auto max-w-[124px] sm:max-w-[150px] rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2 py-1 text-[9.5px] leading-tight text-[#92400E] shadow-2xs">
+                                            <div className="font-extrabold">
+                                              Worked {classification.normalizedShift}
+                                            </div>
+                                            <div className="font-bold opacity-85">Unclaimed</div>
+                                          </div>
+                                        </td>
+                                      );
+                                    }
+
+                                    const repDateObj = new Date(matchedRecord.matchedGhkaDate);
+                                    const claimedLabel = Number.isNaN(repDateObj.getTime())
+                                      ? matchedRecord.matchedGhkaDate
+                                      : repDateObj.toLocaleDateString('en-GB', {
+                                          day: 'numeric',
+                                          month: 'short',
+                                        });
+
+                                    const cardTone = isMemoSubmitted
+                                      ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#166534]'
+                                      : 'border-[#FDBA74] bg-[#FFF7ED] text-[#C2410C]';
+
+                                    return (
+                                      <td
+                                        className="w-[136px] sm:w-[165px] py-1.5 px-2 text-center align-middle border-b border-[#EFECE6] cursor-pointer"
+                                        onClick={() => {
+                                          if (isMemoEditMode && matchedRecord?.matchedGhkaDate) {
+                                            void handleToggleMemoStatus(
+                                              selectedMobileMatrixDoc.id,
+                                              matchedRecord.matchedGhkaDate,
+                                              row.date,
+                                            );
+                                          } else {
+                                            setDetailCredit(matchedRecord);
+                                          }
+                                        }}
+                                      >
+                                        <div
+                                          className={`mx-auto max-w-[124px] sm:max-w-[150px] rounded-lg border px-2 py-1 text-[9.5px] leading-tight shadow-2xs transition-colors ${cardTone} ${
+                                            isMemoEditMode ? 'ring-1 ring-[#0F766E]' : ''
+                                          }`}
+                                        >
+                                          <div className="font-extrabold">
+                                            Worked {classification.normalizedShift}
+                                          </div>
+                                          <div className="font-bold opacity-90 whitespace-nowrap">
+                                            Claimed: {claimedLabel}
+                                          </div>
+                                          <div className="font-extrabold">
+                                            Memo {isMemoSubmitted ? '✓' : '✕'}
+                                          </div>
+                                        </div>
+                                      </td>
+                                    );
+                                  })()}
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+
+                {/* Desktop Multi-MO Matrix (>= md) */}
+                <div
+                  className="hidden md:block max-h-[68vh] overflow-auto p-0 no-scrollbar"
+                  data-testid="desktop-annual-matrix"
+                >
+                  <table className="w-full text-left border-separate border-spacing-0">
+                    <thead>
+                      <tr className="bg-[#FAF8F5]">
+                        <th className="sticky top-0 left-0 z-30 bg-[#FAF8F5] py-2 px-2.5 text-[9.5px] font-extrabold text-[#78716C] uppercase tracking-wider border-b border-[#E7E5E4] border-r w-28 md:w-36 min-w-[120px] truncate align-bottom">
+                          Holiday
+                        </th>
+                        {activeStaffList.map((doc) => {
+                          const summary = summaries.find((s) => s.staffId === doc.id);
+                          const unusedGhka = summary?.outstanding ?? 0;
+                          return (
+                            <th
+                              key={doc.id}
+                              className="sticky top-0 z-20 bg-[#FAF8F5] py-1.5 px-1 text-[9.5px] font-extrabold text-[#18181B] uppercase tracking-wider border-b border-[#E7E5E4] text-center min-w-[76px] w-[76px]"
+                              title={`${doc.name} — ${unusedGhka} unused GHKA`}
+                            >
+                              <div className="mb-1 flex justify-center">
+                                <span
+                                  className={`inline-flex items-center justify-center rounded-full border px-1.5 py-[1px] text-[9px] font-extrabold tabular-nums leading-tight ${
+                                    unusedGhka > 0
+                                      ? 'border-[#FDE68A] bg-[#FEF3C7] text-[#92400E]'
+                                      : 'border-[#E7E5E4] bg-white text-[#A8A29E]'
+                                  }`}
+                                  title={`${unusedGhka} unused GHKA`}
+                                >
+                                  {unusedGhka}
+                                </span>
+                              </div>
+                              <span className="block truncate">
+                                {doc.rosterName || getDoctorShortLabel(doc.name)}
+                              </span>
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#EFECE6]">
+                      {matrixRows.map((row) => {
+                        const d = new Date(row.date);
+                        const formattedDate = Number.isNaN(d.getTime())
+                          ? row.date
+                          : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+
+                        return (
+                          <tr key={row.date} className="hover:bg-[#FAF8F5]/60 transition">
+                            <td
+                              className="sticky left-0 z-10 bg-white py-1.5 px-2.5 border-r border-[#EFECE6] shadow-[2px_0_5px_-2px_rgba(0,0,0,0.05)] truncate min-w-[120px]"
+                              title={row.name}
+                            >
+                              <p className="text-[10.5px] font-extrabold text-[#18181B] truncate">
+                                {row.name}
+                              </p>
+                              <p className="text-[9.5px] text-[#78716C] font-semibold">
+                                {formattedDate}
+                              </p>
+                            </td>
+                            {activeStaffList.map((doc) => {
+                              const cellData = row.doctors[doc.id];
+
+                              if (!cellData || !cellData.classification.earnsCredit) {
+                                if (
+                                  cellData &&
+                                  cellData.classification.category === 'official_ph_off'
+                                ) {
+                                  return (
+                                    <td
+                                      key={doc.id}
+                                      className="py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[76px]"
+                                    >
+                                      <span className="text-[9px] font-extrabold text-[#57534E] bg-[#F5F5F4] border border-[#E7E5E4] px-1.5 py-0.5 rounded-md">
+                                        HKA
+                                      </span>
+                                    </td>
+                                  );
+                                }
+                                if (
+                                  cellData &&
+                                  (cellData.classification.category === 'mc' ||
+                                    cellData.classification.normalizedShift === 'MC')
+                                ) {
+                                  return (
+                                    <td
+                                      key={doc.id}
+                                      className="py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[76px]"
+                                    >
+                                      <span className="text-[9px] font-extrabold bg-rose-50 text-rose-700 border border-rose-200 px-1.5 py-0.5 rounded-md">
+                                        MC
+                                      </span>
+                                    </td>
+                                  );
+                                }
+                                return (
+                                  <td
+                                    key={doc.id}
+                                    className="py-1.5 px-1 bg-[#FAF8F5]/40 text-center border-b border-[#EFECE6] min-w-[76px]"
+                                  >
+                                    <span className="text-[10px] text-[#D6D3D1] font-medium">
+                                      —
+                                    </span>
+                                  </td>
+                                );
+                              }
+
+                              const classification = cellData.classification;
+                              const matchedRecord = cellData.matchedRecord;
+                              const isUsed = matchedRecord?.status === 'USED';
+                              const memoKey = `${doc.id}_${matchedRecord?.matchedGhkaDate}`;
+                              const isMemoSubmitted = Boolean(memoSubmissionsMap.get(memoKey));
+
+                              if (!isUsed || !matchedRecord?.matchedGhkaDate) {
+                                return (
+                                  <td
+                                    key={doc.id}
+                                    className="py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[82px]"
+                                  >
+                                    <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-1 text-[9px] leading-tight text-[#92400E] shadow-2xs">
+                                      <div className="font-extrabold">
+                                        Worked {classification.normalizedShift}
+                                      </div>
+                                      <div className="font-bold opacity-85">Unclaimed</div>
+                                    </div>
+                                  </td>
+                                );
+                              }
+
+                              const repDateObj = new Date(matchedRecord.matchedGhkaDate);
+                              const claimedLabel = Number.isNaN(repDateObj.getTime())
+                                ? matchedRecord.matchedGhkaDate
+                                : repDateObj.toLocaleDateString('en-GB', {
+                                    day: 'numeric',
+                                    month: 'short',
+                                  });
+
+                              const cardTone = isMemoSubmitted
+                                ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#166534]'
+                                : 'border-[#FDBA74] bg-[#FFF7ED] text-[#C2410C]';
+
                               return (
                                 <td
                                   key={doc.id}
-                                  className="py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[82px]"
+                                  className={`py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[82px] ${
+                                    isMemoEditMode ? 'cursor-pointer hover:bg-[#FAF8F5]' : ''
+                                  }`}
+                                  onClick={() => {
+                                    if (isMemoEditMode && matchedRecord?.matchedGhkaDate) {
+                                      void handleToggleMemoStatus(
+                                        doc.id,
+                                        matchedRecord.matchedGhkaDate,
+                                        row.date,
+                                      );
+                                    }
+                                  }}
                                 >
-                                  <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-1.5 py-1 text-[9px] leading-tight text-[#92400E] shadow-2xs">
+                                  <div
+                                    className={`rounded-lg border px-1.5 py-1 text-[9px] leading-tight shadow-2xs transition-colors ${cardTone} ${
+                                      isMemoEditMode ? 'ring-1 ring-[#0F766E]' : ''
+                                    }`}
+                                  >
                                     <div className="font-extrabold">
                                       Worked {classification.normalizedShift}
                                     </div>
-                                    <div className="font-bold opacity-85">Unclaimed</div>
+                                    <div className="font-bold opacity-90 whitespace-nowrap">
+                                      Claimed: {claimedLabel}
+                                    </div>
+                                    <div className="font-extrabold">
+                                      Memo {isMemoSubmitted ? '✓' : '✕'}
+                                    </div>
                                   </div>
                                 </td>
                               );
-                            }
-
-                            const repDateObj = new Date(matchedRecord.matchedGhkaDate);
-                            const claimedLabel = Number.isNaN(repDateObj.getTime())
-                              ? matchedRecord.matchedGhkaDate
-                              : repDateObj.toLocaleDateString('en-GB', {
-                                  day: 'numeric',
-                                  month: 'short',
-                                });
-
-                            const cardTone = isMemoSubmitted
-                              ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#166534]'
-                              : 'border-[#FDBA74] bg-[#FFF7ED] text-[#C2410C]';
-
-                            return (
-                              <td
-                                key={doc.id}
-                                className={`py-1 px-1 text-center align-middle border-b border-[#EFECE6] min-w-[82px] ${
-                                  isMemoEditMode ? 'cursor-pointer hover:bg-[#FAF8F5]' : ''
-                                }`}
-                                onClick={() => {
-                                  if (isMemoEditMode && matchedRecord?.matchedGhkaDate) {
-                                    void handleToggleMemoStatus(
-                                      doc.id,
-                                      matchedRecord.matchedGhkaDate,
-                                      row.date,
-                                    );
-                                  }
-                                }}
-                              >
-                                <div
-                                  className={`rounded-lg border px-1.5 py-1 text-[9px] leading-tight shadow-2xs transition-colors ${cardTone} ${
-                                    isMemoEditMode ? 'ring-1 ring-[#0F766E]' : ''
-                                  }`}
-                                >
-                                  <div className="font-extrabold">
-                                    Worked {classification.normalizedShift}
-                                  </div>
-                                  <div className="font-bold opacity-90 whitespace-nowrap">
-                                    Claimed: {claimedLabel}
-                                  </div>
-                                  <div className="font-extrabold">
-                                    Memo {isMemoSubmitted ? '✓' : '✕'}
-                                  </div>
-                                </div>
-                              </td>
-                            );
-                          })}
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              )}
-            </div>
+                            })}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}
