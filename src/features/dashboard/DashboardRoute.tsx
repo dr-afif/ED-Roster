@@ -4,7 +4,9 @@ import { useAuthBoundary } from '@/platform/auth';
 import { usePublicHolidayTracker } from '@/features/public-holidays/usePublicHolidayTracker';
 import { useAllRequestsQuery, useTeamMembersQuery } from '@/features/requests/useRequests';
 import { DEFAULT_MONTHLY_LIMIT, toIsoDate } from '@/features/requests/domain/quota';
+import { computeCurrentAssignments } from '@/features/rosters';
 import {
+  useAmendmentEventsQuery,
   useDraftAssignmentsQuery,
   usePlannedAssignmentsQuery,
   useRosterEpAssignmentsQuery,
@@ -126,6 +128,9 @@ export function DashboardRoute() {
   const { data: plannedAssignments = [], isLoading: isPlannedLoading } = usePlannedAssignmentsQuery(
     periodRow?.id,
   );
+  const { data: amendmentEvents = [], isLoading: isAmendmentsLoading } = useAmendmentEventsQuery(
+    periodRow?.id,
+  );
   const { data: epAssignments = [] } = useRosterEpAssignmentsQuery(periodRow?.id);
   const { data: ruleVersion } = useRuleVersionQuery();
   const { summaries: phSummaries } = usePublicHolidayTracker(currentPeriod.year);
@@ -173,19 +178,31 @@ export function DashboardRoute() {
   const desktopDateStripRef = useRef<HTMLDivElement | null>(null);
   const mobileDateStripRef = useRef<HTMLDivElement | null>(null);
 
-  const isPublished = periodRow?.status === 'published' || periodRow?.status === 'amended';
+  const isPublished =
+    periodRow?.status === 'published' ||
+    periodRow?.status === 'amended' ||
+    periodRow?.status === 'closed';
   const isDutyLoading =
-    isPeriodLoading || isMembersLoading || (isPublished ? isPlannedLoading : isDraftLoading);
+    isPeriodLoading ||
+    isMembersLoading ||
+    (isPublished ? isPlannedLoading || isAmendmentsLoading : isDraftLoading);
   const progressPercent = isPublished ? 100 : 77;
 
   const activeAssignments = useMemo(() => {
-    const rows = isPublished ? plannedAssignments : draftAssignments;
-    return rows.map((r) => ({
+    if (isPublished) {
+      const basePlanned = plannedAssignments.map((r) => ({
+        staffId: r.staff_id,
+        dutyDate: r.duty_date,
+        shiftCode: r.shift_code,
+      }));
+      return computeCurrentAssignments(basePlanned, amendmentEvents);
+    }
+    return draftAssignments.map((r) => ({
       staffId: r.staff_id,
       dutyDate: r.duty_date,
       shiftCode: r.shift_code,
     }));
-  }, [isPublished, plannedAssignments, draftAssignments]);
+  }, [isPublished, plannedAssignments, amendmentEvents, draftAssignments]);
 
   const staffNameById = useMemo(() => {
     const map = new Map<number, string>();
