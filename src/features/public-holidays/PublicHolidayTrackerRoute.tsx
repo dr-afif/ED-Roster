@@ -383,7 +383,13 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
   }
 
   return (
-    <div className={embedded ? 'space-y-4' : 'mx-auto px-4 py-6 md:px-8 max-w-7xl space-y-5'}>
+    <div
+      className={
+        embedded
+          ? 'space-y-4 min-w-0 w-full'
+          : 'mx-auto w-full min-w-0 px-4 py-6 md:px-8 max-w-7xl space-y-5'
+      }
+    >
       {/* Standalone Page Header (omitted when embedded in ProfessionalRecordsRoute) */}
       {!embedded && (
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -822,7 +828,7 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
       {/* VIEW 2: DEPARTMENT OVERVIEW & ANNUAL MATRIX (OWNER / PTPO / EP)           */}
       {/* ========================================================================= */}
       {canViewDepartmentPh && effectiveView === 'department' && (
-        <div className="space-y-4">
+        <div className="space-y-4 min-w-0">
           {/* Department Overview Cards with Concise Status Pills */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="rounded-[20px] border border-[#E7E5E4] border-t-[3px] border-t-[#18181B] bg-white p-3.5 shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
@@ -1183,7 +1189,7 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
           </div>
 
           {/* 3. ANNUAL REPLACEMENT MATRIX */}
-          <div className="rounded-[24px] border border-[#E7E5E4] bg-white shadow-[0_2px_10px_rgba(28,25,23,0.03)] overflow-hidden flex flex-col">
+          <div className="rounded-[24px] border border-[#E7E5E4] bg-white shadow-[0_2px_10px_rgba(28,25,23,0.03)] overflow-hidden flex flex-col min-w-0 w-full">
             <div className="px-4 py-3.5 border-b border-[#EFECE6] bg-[#FAF8F5] flex-shrink-0 flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2.5">
                 <h3 className="text-xs font-extrabold text-[#18181B] uppercase tracking-[0.05em] flex items-center gap-2">
@@ -1472,7 +1478,7 @@ export function PublicHolidayTrackerRoute({ embedded = false }: PublicHolidayTra
 
                 {/* Desktop Multi-MO Matrix (>= md) */}
                 <div
-                  className="hidden md:block max-h-[68vh] overflow-auto p-0 no-scrollbar"
+                  className="hidden md:block w-full max-w-full max-h-[68vh] overflow-auto p-0"
                   data-testid="desktop-annual-matrix"
                 >
                   <table className="w-full text-left border-separate border-spacing-0">

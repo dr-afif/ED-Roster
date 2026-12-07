@@ -173,4 +173,43 @@ describe('AppShell & Placeholder Routes', () => {
     expect(alert).toHaveTextContent(/Environment Configuration Required/i);
     expect(alert).toHaveTextContent(/VITE_SUPABASE_URL is missing or empty/i);
   });
+
+  it('constrains main content width with min-w-0 and avoids squished header/nav icons when desktop sidebar is collapsed', async () => {
+    const user = userEvent.setup();
+    const router = createTestAppRouter(['/']);
+
+    render(
+      <App
+        runtimeBundle={SYNTHETIC_STAGING_BUNDLE}
+        router={router}
+        authState={TEST_OWNER_AUTH_STATE}
+      />,
+    );
+
+    const mainContent = document.getElementById('main-content');
+    expect(mainContent).toHaveClass('min-w-0', 'flex-1');
+
+    const desktopSidebar = screen.getByLabelText(/Primary desktop navigation/i);
+    expect(desktopSidebar).toHaveClass('lg:w-[224px]');
+
+    const collapseButton = within(desktopSidebar).getByRole('button', {
+      name: /Collapse navigation sidebar/i,
+    });
+    await user.click(collapseButton);
+
+    expect(desktopSidebar).toHaveClass('lg:w-20');
+    const crestImg = within(desktopSidebar).getByAltText('Emergency Dept HSAAS crest');
+    expect(crestImg).toHaveClass('h-9', 'w-9', 'shrink-0');
+    expect(crestImg.closest('a')?.parentElement).toHaveClass('flex-col');
+
+    const rosterLink = within(desktopSidebar).getByRole('link', { name: /Roster/i });
+    expect(rosterLink).toHaveClass('h-10', 'w-10', 'justify-center');
+    expect(rosterLink).not.toHaveClass('px-3');
+
+    const expandButton = within(desktopSidebar).getByRole('button', {
+      name: /Expand navigation sidebar/i,
+    });
+    await user.click(expandButton);
+    expect(desktopSidebar).toHaveClass('lg:w-[224px]');
+  });
 });

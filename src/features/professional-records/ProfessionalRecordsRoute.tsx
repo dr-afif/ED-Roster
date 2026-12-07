@@ -95,7 +95,7 @@ export function ProfessionalRecordsRoute() {
   }, [goffEntries, userStaffId]);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 min-w-0">
       {/* Desktop Top Header */}
       <div className="hidden lg:flex flex-wrap items-center justify-between gap-4 border-b border-[#E7E5E4] pb-3.5">
         <div>

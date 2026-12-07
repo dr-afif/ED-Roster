@@ -332,7 +332,7 @@ export function AppShell() {
   ].some((item) => isNavItemActive(location.pathname, item));
 
   return (
-    <div className="min-h-dvh flex flex-col lg:flex-row">
+    <div className="min-h-dvh w-full flex flex-col lg:flex-row">
       <a
         href="#main-content"
         onClick={handleSkipToMain}
@@ -348,8 +348,20 @@ export function AppShell() {
           isSidebarCollapsed ? 'lg:w-20' : 'lg:w-[224px]'
         } transition-[width] duration-200 z-30`}
       >
-        <div className="flex items-center justify-between gap-2 px-3.5 py-4">
-          <Link to="/" className="flex items-center gap-2.5 overflow-hidden">
+        <div
+          className={`flex ${
+            isSidebarCollapsed
+              ? 'flex-col items-center gap-2.5 px-2 py-3.5'
+              : 'items-center justify-between gap-2 px-3.5 py-4'
+          }`}
+        >
+          <Link
+            to="/"
+            title={isSidebarCollapsed ? 'Emergency Dept · HSAAS' : undefined}
+            className={`flex items-center ${
+              isSidebarCollapsed ? 'shrink-0 justify-center' : 'min-w-0 gap-2.5 overflow-hidden'
+            }`}
+          >
             <img
               src={crestSrc}
               alt="Emergency Dept HSAAS crest"
@@ -372,7 +384,9 @@ export function AppShell() {
             aria-label={
               isSidebarCollapsed ? 'Expand navigation sidebar' : 'Collapse navigation sidebar'
             }
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-stone-400 hover:bg-[#27272A] hover:text-white transition-colors cursor-pointer"
+            className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-stone-400 hover:bg-[#27272A] hover:text-white transition-colors cursor-pointer ${
+              isSidebarCollapsed ? 'bg-[#27272A]/70' : ''
+            }`}
           >
             {isSidebarCollapsed ? (
               <ChevronRight className="h-4 w-4" strokeWidth={1.75} aria-hidden="true" />
@@ -390,7 +404,9 @@ export function AppShell() {
 
         <nav
           aria-label="Workspace sections"
-          className="no-scrollbar flex-1 space-y-4 overflow-y-auto px-3 py-1"
+          className={`no-scrollbar flex-1 space-y-4 overflow-y-auto py-1 ${
+            isSidebarCollapsed ? 'px-2' : 'px-3'
+          }`}
         >
           <div className="space-y-[3px]">
             {!isSidebarCollapsed ? (
@@ -407,14 +423,22 @@ export function AppShell() {
                   to={item.to}
                   title={isSidebarCollapsed ? item.label : undefined}
                   aria-current={active ? 'page' : undefined}
-                  className={`flex items-center gap-2.5 rounded-[14px] px-3 py-[9px] text-[12.5px] transition-all duration-150 cursor-pointer ${
+                  className={`flex items-center rounded-[14px] text-[12.5px] transition-all duration-150 cursor-pointer ${
+                    isSidebarCollapsed
+                      ? 'mx-auto h-10 w-10 justify-center p-0'
+                      : 'gap-2.5 px-3 py-[9px]'
+                  } ${
                     active
                       ? 'bg-[#E06D53] text-[#18181B] font-extrabold shadow-[0_4px_12px_rgba(224,109,83,0.35)]'
                       : 'text-[#A8A29E] font-bold hover:bg-[#27272A] hover:text-white'
-                  } ${isSidebarCollapsed ? 'justify-center px-2' : ''}`}
+                  }`}
                 >
                   {isSidebarCollapsed ? (
-                    <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                    <Icon
+                      className="h-[18px] w-[18px] shrink-0"
+                      strokeWidth={2}
+                      aria-hidden="true"
+                    />
                   ) : (
                     <span className="text-sm leading-none shrink-0" aria-hidden="true">
                       {item.emoji}
@@ -433,7 +457,9 @@ export function AppShell() {
                 <p className="px-2.5 pb-1.5 text-[10px] font-extrabold tracking-[0.06em] text-[#5EEAD4] uppercase">
                   Owner Administration
                 </p>
-              ) : null}
+              ) : (
+                <div className="mx-auto mb-2 h-px w-7 bg-[#27272A]" aria-hidden="true" />
+              )}
               {ADMIN_NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
                 const active = isNavItemActive(location.pathname, item);
@@ -443,14 +469,22 @@ export function AppShell() {
                     to={item.to}
                     title={isSidebarCollapsed ? item.label : undefined}
                     aria-current={active ? 'page' : undefined}
-                    className={`flex items-center gap-2.5 rounded-[14px] px-3 py-[9px] text-[12.5px] transition-all duration-150 cursor-pointer ${
+                    className={`flex items-center rounded-[14px] text-[12.5px] transition-all duration-150 cursor-pointer ${
+                      isSidebarCollapsed
+                        ? 'mx-auto h-10 w-10 justify-center p-0'
+                        : 'gap-2.5 px-3 py-[9px]'
+                    } ${
                       active
                         ? 'bg-[#E06D53] text-[#18181B] font-extrabold shadow-[0_4px_12px_rgba(224,109,83,0.35)]'
                         : 'text-[#A8A29E] font-bold hover:bg-[#27272A] hover:text-white'
-                    } ${isSidebarCollapsed ? 'justify-center px-2' : ''}`}
+                    }`}
                   >
                     {isSidebarCollapsed ? (
-                      <Icon className="h-4 w-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+                      <Icon
+                        className="h-[18px] w-[18px] shrink-0"
+                        strokeWidth={2}
+                        aria-hidden="true"
+                      />
                     ) : (
                       <span className="text-sm leading-none shrink-0" aria-hidden="true">
                         {item.emoji}
@@ -466,15 +500,21 @@ export function AppShell() {
         </nav>
 
         {/* Desktop Sidebar Footer */}
-        <div className="border-t border-[#27272A] px-3 py-3 space-y-2.5">
+        <div
+          className={`border-t border-[#27272A] py-3 space-y-2.5 ${
+            isSidebarCollapsed ? 'px-2' : 'px-3'
+          }`}
+        >
           {canInstall ? (
             <button
               type="button"
               onClick={() => void handleInstallApp()}
               title="Install RESQ ED App"
-              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#3F3F46] bg-[#27272A] px-2.5 py-2 text-[11px] font-extrabold text-white transition-all hover:bg-[#3F3F46] cursor-pointer"
+              className={`flex items-center justify-center rounded-xl border border-[#3F3F46] bg-[#27272A] text-[11px] font-extrabold text-white transition-all hover:bg-[#3F3F46] cursor-pointer ${
+                isSidebarCollapsed ? 'mx-auto h-10 w-10 p-0' : 'w-full gap-1.5 px-2.5 py-2'
+              }`}
             >
-              <Download className="h-3.5 w-3.5 shrink-0 text-[#5EEAD4]" aria-hidden="true" />
+              <Download className="h-4 w-4 shrink-0 text-[#5EEAD4]" aria-hidden="true" />
               {!isSidebarCollapsed ? <span className="truncate">Install App (PWA)</span> : null}
             </button>
           ) : null}
@@ -511,7 +551,9 @@ export function AppShell() {
                     }
                   }}
                   title="Exit test user view and return to Super Admin"
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/15 px-2.5 py-2 text-[11px] font-extrabold text-[#FCD34D] transition-all hover:bg-[#F59E0B]/25 cursor-pointer"
+                  className={`flex items-center justify-center rounded-xl border border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[11px] font-extrabold text-[#FCD34D] transition-all hover:bg-[#F59E0B]/25 cursor-pointer ${
+                    isSidebarCollapsed ? 'mx-auto h-10 w-10 p-0' : 'w-full gap-1.5 px-2.5 py-2'
+                  }`}
                 >
                   <span aria-hidden="true">👑</span>
                   {!isSidebarCollapsed ? (
@@ -543,9 +585,15 @@ export function AppShell() {
                 onClick={signOut}
                 title="Sign out of RESQ Workforce"
                 aria-label="Sign out of RESQ Workforce"
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-stone-400 hover:bg-[#27272A] hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary transition-colors cursor-pointer"
+                className={`inline-flex shrink-0 items-center justify-center rounded-xl text-stone-400 hover:bg-[#27272A] hover:text-rose-400 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-primary transition-colors cursor-pointer ${
+                  isSidebarCollapsed ? 'h-9 w-9' : 'h-8 w-8'
+                }`}
               >
-                <LogOut className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden="true" />
+                <LogOut
+                  className={isSidebarCollapsed ? 'h-4 w-4' : 'h-3.5 w-3.5'}
+                  strokeWidth={1.75}
+                  aria-hidden="true"
+                />
               </button>
             </div>
           </div>
@@ -619,9 +667,9 @@ export function AppShell() {
         id="main-content"
         ref={mainRef}
         tabIndex={-1}
-        className="flex-1 max-w-full overflow-x-clip px-3.5 py-3 pb-24 focus:outline-none sm:px-6 sm:py-5 lg:px-[26px] lg:py-5 lg:pb-8"
+        className="flex-1 min-w-0 max-w-full overflow-x-clip px-3.5 py-3 pb-24 focus:outline-none sm:px-6 sm:py-5 lg:px-[26px] lg:py-5 lg:pb-8"
       >
-        <div className="mx-auto w-full">
+        <div className="mx-auto w-full min-w-0">
           {isViewingAsOtherUser && user ? (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-xs font-bold text-[#92400E] shadow-2xs">
               <span>
