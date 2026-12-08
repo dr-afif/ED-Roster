@@ -1,0 +1,185 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CourseRecordsSection } from '../CourseRecordsSection';
+
+const mockSaveMutateAsync = vi.fn().mockResolvedValue(undefined);
+const mockBatchSaveMutateAsync = vi.fn().mockResolvedValue(undefined);
+const mockShowToast = vi.fn();
+
+const mockAuthState = {
+  user: {
+    authUserId: 'owner-uuid',
+    email: 'owner@example.com',
+    role: 'owner' as 'owner' | 'staff',
+    staffId: 1,
+    staffCode: 'MO-ADMIN',
+    displayName: 'Dr. Owner',
+    rosterName: 'Owner',
+    staffGroup: 'SUPER-ADMIN | Office Hour (Non-Clinical)',
+  },
+};
+
+vi.mock('@/platform/auth', () => ({
+  useAuthBoundary: () => mockAuthState,
+  isAdminPtpoUser: () => false,
+  isEpUser: () => false,
+}));
+
+vi.mock('@/shared/ui', () => ({
+  useToast: () => mockShowToast,
+  SkeletonCardList: () => <div>Loading courses...</div>,
+}));
+
+const mockHookReturn = {
+  isLoading: false,
+  error: null,
+  availableYears: ['2025', '2026', '2027'],
+  activeMoStaffList: [
+    { id: 1, name: 'Dr. Owner', rosterName: 'Owner', staffCode: 'MO-01', active: true },
+    { id: 2, name: 'Dr. Siti', rosterName: 'Siti', staffCode: 'MO-02', active: true },
+  ],
+  effectiveCourseDays: [
+    {
+      staffId: 1,
+      staffName: 'Dr. Owner',
+      rosterName: 'Owner',
+      staffCode: 'MO-01',
+      courseDate: '2026-06-26',
+      shiftCode: 'COURSE',
+      rosterNote: null,
+      isAmended: false,
+    },
+    {
+      staffId: 1,
+      staffName: 'Dr. Owner',
+      rosterName: 'Owner',
+      staffCode: 'MO-01',
+      courseDate: '2026-06-27',
+      shiftCode: 'COURSE',
+      rosterNote: null,
+      isAmended: false,
+    },
+    {
+      staffId: 2,
+      staffName: 'Dr. Siti',
+      rosterName: 'Siti',
+      staffCode: 'MO-02',
+      courseDate: '2026-04-12',
+      shiftCode: 'COURSE',
+      rosterNote: null,
+      isAmended: false,
+    },
+  ],
+  metadataMap: new Map(),
+  saveSessionDetailsMutation: {
+    mutateAsync: mockSaveMutateAsync,
+    isPending: false,
+  },
+  batchSaveDetailsMutation: {
+    mutateAsync: mockBatchSaveMutateAsync,
+    isPending: false,
+  },
+};
+
+vi.mock('../useCourseRecords', () => ({
+  useCourseRecords: (
+    _year: string,
+    options: { canViewDepartment: boolean; userStaffId: number | null | undefined },
+  ) => {
+    if (options.canViewDepartment) {
+      return mockHookReturn;
+    }
+    return {
+      ...mockHookReturn,
+      effectiveCourseDays: mockHookReturn.effectiveCourseDays.filter(
+        (d) => d.staffId === options.userStaffId,
+      ),
+    };
+  },
+}));
+
+describe('CourseRecordsSection', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockAuthState.user = {
+      authUserId: 'owner-uuid',
+      email: 'owner@example.com',
+      role: 'owner',
+      staffId: 1,
+      staffCode: 'MO-ADMIN',
+      displayName: 'Dr. Owner',
+      rosterName: 'Owner',
+      staffGroup: 'SUPER-ADMIN | Office Hour (Non-Clinical)',
+    };
+  });
+
+  it('shows department view with all MOs for admins and allows inline editing & saving', async () => {
+    render(<CourseRecordsSection />);
+
+    expect(screen.getByText('Department')).toBeInTheDocument();
+    expect(screen.getByText('Personal')).toBeInTheDocument();
+    expect(screen.getAllByText('Siti').length).toBeGreaterThan(0);
+
+    const titleInputs = screen.getAllByLabelText(/Course title for Siti on 2026-04-12/i);
+    const firstInput = titleInputs[0];
+    expect(firstInput).toBeDefined();
+    if (!firstInput) return;
+
+    fireEvent.change(firstInput, { target: { value: 'POCUS Workshop' } });
+
+    const saveButtons = screen.getAllByRole('button', { name: /Save/i });
+    const rowSaveBtn = saveButtons.find((btn) => btn.textContent?.trim() === 'Save');
+    expect(rowSaveBtn).toBeDefined();
+    if (!rowSaveBtn) return;
+
+    fireEvent.click(rowSaveBtn);
+
+    await waitFor(() => {
+      expect(mockSaveMutateAsync).toHaveBeenCalledWith({
+        staffId: 2,
+        dates: ['2026-04-12'],
+        courseTitle: 'POCUS Workshop',
+        comments: '',
+      });
+    });
+  });
+
+  it('restricts regular MO users to only their own attended courses', () => {
+    mockAuthState.user = {
+      authUserId: 'mo-uuid',
+      email: 'siti@example.com',
+      role: 'staff',
+      staffId: 2,
+      staffCode: 'MO-02',
+      displayName: 'Dr. Siti',
+      rosterName: 'Siti',
+      staffGroup: 'Medical Officer',
+    };
+
+    render(<CourseRecordsSection />);
+
+    expect(screen.queryByText('Department')).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText(/Course title for Siti on 2026-04-12/i).length).toBeGreaterThan(
+      0,
+    );
+    expect(screen.queryByLabelText(/Course title for Owner/i)).not.toBeInTheDocument();
+  });
+
+  it('splits a grouped multi-day course into individual day rows when Split days is clicked', () => {
+    render(<CourseRecordsSection />);
+
+    const splitButtons = screen.getAllByRole('button', { name: /Split days/i });
+    expect(splitButtons.length).toBeGreaterThan(0);
+    const firstSplit = splitButtons[0];
+    if (!firstSplit) return;
+
+    fireEvent.click(firstSplit);
+
+    expect(
+      screen.getAllByLabelText(/Course title for Owner on 2026-06-26/i).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByLabelText(/Course title for Owner on 2026-06-27/i).length,
+    ).toBeGreaterThan(0);
+  });
+});

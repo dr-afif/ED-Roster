@@ -1,0 +1,77 @@
+export interface CourseStaffIdentity {
+  id: number;
+  name: string;
+  rosterName: string;
+  staffCode: string | null;
+  active: boolean;
+}
+
+export interface RawPlannedCourseRow {
+  periodId: number;
+  publicationId: string;
+  staffId: number;
+  dutyDate: string;
+  shiftCode: string;
+  cellNote: string | null;
+}
+
+export interface RawAmendmentCourseLine {
+  id: number;
+  eventId: number;
+  periodId: number;
+  staffId: number;
+  dutyDate: string;
+  fromShiftCode: string;
+  toShiftCode: string;
+  notes: string | null;
+}
+
+export interface EffectiveCourseDay {
+  staffId: number;
+  staffName: string;
+  rosterName: string;
+  staffCode: string | null;
+  courseDate: string;
+  shiftCode: string;
+  rosterNote: string | null;
+  isAmended: boolean;
+}
+
+export interface CourseMetadataRecord {
+  staffId: number;
+  courseDate: string;
+  courseTitle: string;
+  comments: string;
+  updatedAt: string | null;
+}
+
+export interface CourseSessionRow {
+  id: string;
+  runKey: string;
+  staffId: number;
+  staffName: string;
+  rosterName: string;
+  staffCode: string | null;
+  startDate: string;
+  endDate: string;
+  dates: string[];
+  dayCount: number;
+  courseTitle: string;
+  comments: string;
+  rosterNotes: string[];
+  hasAmendedDay: boolean;
+  canSplit: boolean;
+  isSplitFromMultiDay: boolean;
+  updatedAt: string | null;
+}
+
+export interface MoCourseSummary {
+  staffId: number;
+  staffName: string;
+  rosterName: string;
+  staffCode: string | null;
+  sessionCount: number;
+  totalDays: number;
+  filledCount: number;
+  pendingCount: number;
+}

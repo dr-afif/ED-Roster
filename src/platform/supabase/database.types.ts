@@ -334,6 +334,50 @@ export type Database = {
           },
         ];
       };
+      mo_course_records: {
+        Row: {
+          comments: string;
+          course_date: string;
+          course_title: string;
+          created_at: string;
+          created_by: string | null;
+          id: number;
+          staff_id: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          comments?: string;
+          course_date: string;
+          course_title?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: never;
+          staff_id: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          comments?: string;
+          course_date?: string;
+          course_title?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: never;
+          staff_id?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'mo_course_records_staff_id_fkey';
+            columns: ['staff_id'];
+            isOneToOne: false;
+            referencedRelation: 'staff_directory';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       operation_log: {
         Row: {
           actor_auth_user_id: string | null;
