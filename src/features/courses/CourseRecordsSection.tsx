@@ -183,8 +183,7 @@ export function CourseRecordsSection() {
     const totalDays = allSessions.reduce((acc, s) => acc + s.dayCount, 0);
     const loggedCount = allSessions.filter((s) => s.courseTitle.trim().length > 0).length;
     const pendingCount = totalSessions - loggedCount;
-    const completionPct =
-      totalSessions > 0 ? Math.round((loggedCount / totalSessions) * 100) : 0;
+    const completionPct = totalSessions > 0 ? Math.round((loggedCount / totalSessions) * 100) : 0;
     return { totalSessions, totalDays, loggedCount, pendingCount, completionPct };
   }, [allSessions]);
 
@@ -299,11 +298,7 @@ export function CourseRecordsSection() {
     );
   };
 
-  const handleFieldChange = (
-    session: CourseSessionRow,
-    field: keyof DraftEdit,
-    value: string,
-  ) => {
+  const handleFieldChange = (session: CourseSessionRow, field: keyof DraftEdit, value: string) => {
     setDraftEdits((prev) => {
       const current = prev[session.id] ?? {
         courseTitle: session.courseTitle,
@@ -577,9 +572,7 @@ export function CourseRecordsSection() {
 
         <button
           type="button"
-          onClick={() =>
-            setStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))
-          }
+          onClick={() => setStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))}
           className={`text-left rounded-[20px] border border-t-[3px] border-t-[#D97706] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] flex items-center justify-between gap-2 transition cursor-pointer ${
             statusFilter === 'pending'
               ? 'border-[#D97706] ring-2 ring-[#FDE68A]'
@@ -647,7 +640,9 @@ export function CourseRecordsSection() {
                   }
                   className="rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11px] font-extrabold text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
                 >
-                  <option value="all">All MOs ({moSummaries.filter((m) => m.totalDays > 0).length})</option>
+                  <option value="all">
+                    All MOs ({moSummaries.filter((m) => m.totalDays > 0).length})
+                  </option>
                   {moSummaries
                     .filter((m) => m.totalDays > 0)
                     .map((m) => (
@@ -683,9 +678,7 @@ export function CourseRecordsSection() {
                       key={mo.staffId}
                       type="button"
                       onClick={() =>
-                        setSelectedStaffFilter((prev) =>
-                          prev === mo.staffId ? 'all' : mo.staffId,
-                        )
+                        setSelectedStaffFilter((prev) => (prev === mo.staffId ? 'all' : mo.staffId))
                       }
                       className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
                         isSelected
@@ -696,9 +689,7 @@ export function CourseRecordsSection() {
                       <span>{mo.rosterName}</span>
                       <span
                         className={`rounded-full px-1.5 py-0.25 text-[9.5px] tabular-nums ${
-                          isSelected
-                            ? 'bg-white/20 text-white'
-                            : 'bg-[#FFEDD5] text-[#9A3412]'
+                          isSelected ? 'bg-white/20 text-white' : 'bg-[#FFEDD5] text-[#9A3412]'
                         }`}
                       >
                         {mo.totalDays}d
@@ -755,8 +746,9 @@ export function CourseRecordsSection() {
             No COURSE duties recorded in {activeYear}
           </div>
           <p className="mx-auto max-w-md text-xs font-medium text-[#78716C]">
-            Course dates appear here automatically whenever a <span className="font-bold">COURSE</span>{' '}
-            shift is assigned in a published or amended roster for {activeYear}.
+            Course dates appear here automatically whenever a{' '}
+            <span className="font-bold">COURSE</span> shift is assigned in a published or amended
+            roster for {activeYear}.
           </p>
         </div>
       ) : filteredSessions.length === 0 ? (
@@ -948,9 +940,7 @@ export function CourseRecordsSection() {
                                 />
                               ) : (
                                 <div className="text-xs font-medium text-[#57534E] whitespace-pre-wrap">
-                                  {session.comments || (
-                                    <span className="text-[#A8A29E]">—</span>
-                                  )}
+                                  {session.comments || <span className="text-[#A8A29E]">—</span>}
                                 </div>
                               )}
                             </td>
@@ -1110,9 +1100,7 @@ export function CourseRecordsSection() {
                             maxLength={1000}
                             aria-label={`Comments for ${session.rosterName} on ${session.startDate}`}
                             value={values.comments}
-                            onChange={(e) =>
-                              handleFieldChange(session, 'comments', e.target.value)
-                            }
+                            onChange={(e) => handleFieldChange(session, 'comments', e.target.value)}
                             placeholder="Comments: venue, organiser, etc."
                             className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
                           />
@@ -1121,7 +1109,9 @@ export function CourseRecordsSection() {
                         <div className="space-y-1 rounded-xl bg-[#FAF8F5] p-2.5">
                           <div className="text-xs font-semibold text-[#18181B]">
                             {session.courseTitle || (
-                              <span className="text-[#A8A29E] italic">Course title not specified</span>
+                              <span className="text-[#A8A29E] italic">
+                                Course title not specified
+                              </span>
                             )}
                           </div>
                           {session.comments && (
@@ -1140,7 +1130,9 @@ export function CourseRecordsSection() {
                         >
                           <Split className="h-3 w-3" />
                           <span>
-                            {session.canSplit ? 'Split into individual days' : 'Group consecutive days'}
+                            {session.canSplit
+                              ? 'Split into individual days'
+                              : 'Group consecutive days'}
                           </span>
                         </button>
                       )}

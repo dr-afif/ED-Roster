@@ -227,7 +227,7 @@ describe('courseEngine', () => {
     expect(summaries[1]?.totalDays).toBe(0);
 
     const csv = buildCourseCsv(sessions, true);
-    expect(csv).toContain("'=CMD(\"\"test\"\")");
+    expect(csv).toContain('\'=CMD(""test"")');
     expect(csv).toContain('"Hall A, Level 2"');
   });
 });

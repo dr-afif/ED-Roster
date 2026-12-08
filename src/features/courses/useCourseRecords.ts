@@ -191,15 +191,13 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
       const { data, error } = await query;
       if (error) throw error;
 
-      return (data ?? []).map(
-        (r): CourseMetadataRecord => ({
-          staffId: r.staff_id,
-          courseDate: r.course_date,
-          courseTitle: r.course_title ?? '',
-          comments: r.comments ?? '',
-          updatedAt: r.updated_at ?? null,
-        }),
-      );
+      return (data ?? []).map((r): CourseMetadataRecord => ({
+        staffId: r.staff_id,
+        courseDate: r.course_date,
+        courseTitle: r.course_title ?? '',
+        comments: r.comments ?? '',
+        updatedAt: r.updated_at ?? null,
+      }));
     },
     staleTime: 1000 * 60,
   });
