@@ -336,8 +336,10 @@ export type Database = {
       };
       mo_course_records: {
         Row: {
+          attendance_role: string | null;
           comments: string;
           course_date: string;
+          course_scope: string | null;
           course_title: string;
           created_at: string;
           created_by: string | null;
@@ -347,8 +349,10 @@ export type Database = {
           updated_by: string | null;
         };
         Insert: {
+          attendance_role?: string | null;
           comments?: string;
           course_date: string;
+          course_scope?: string | null;
           course_title?: string;
           created_at?: string;
           created_by?: string | null;
@@ -358,8 +362,10 @@ export type Database = {
           updated_by?: string | null;
         };
         Update: {
+          attendance_role?: string | null;
           comments?: string;
           course_date?: string;
+          course_scope?: string | null;
           course_title?: string;
           created_at?: string;
           created_by?: string | null;

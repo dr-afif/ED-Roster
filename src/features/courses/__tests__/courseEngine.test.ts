@@ -156,6 +156,8 @@ describe('courseEngine', () => {
           courseDate: '2026-06-26',
           courseTitle: 'ATLS Provider',
           comments: 'HSAAS',
+          attendanceRole: 'participant',
+          courseScope: 'internal',
           updatedAt: null,
         },
       ],
@@ -166,6 +168,8 @@ describe('courseEngine', () => {
           courseDate: '2026-06-27',
           courseTitle: 'ATLS Provider',
           comments: 'HSAAS',
+          attendanceRole: 'participant',
+          courseScope: 'internal',
           updatedAt: null,
         },
       ],
@@ -176,6 +180,8 @@ describe('courseEngine', () => {
           courseDate: '2026-06-28',
           courseTitle: 'ATLS Provider',
           comments: 'HSAAS',
+          attendanceRole: 'participant',
+          courseScope: 'internal',
           updatedAt: null,
         },
       ],
@@ -186,6 +192,8 @@ describe('courseEngine', () => {
     expect(grouped[0]?.dayCount).toBe(3);
     expect(grouped[0]?.startDate).toBe('2026-06-26');
     expect(grouped[0]?.endDate).toBe('2026-06-28');
+    expect(grouped[0]?.attendanceRole).toBe('participant');
+    expect(grouped[0]?.courseScope).toBe('internal');
     expect(grouped[0]?.canSplit).toBe(true);
 
     const split = groupCourseSessions(days, metadata, new Set(['1_2026-06-26']));
@@ -215,6 +223,8 @@ describe('courseEngine', () => {
             courseDate: '2026-02-10',
             courseTitle: '=CMD("test")',
             comments: 'Hall A, Level 2',
+            attendanceRole: 'ajk',
+            courseScope: 'external',
             updatedAt: null,
           },
         ],
@@ -229,5 +239,6 @@ describe('courseEngine', () => {
     const csv = buildCourseCsv(sessions, true);
     expect(csv).toContain('\'=CMD(""test"")');
     expect(csv).toContain('"Hall A, Level 2"');
+    expect(csv).toContain(',AJK,External,');
   });
 });

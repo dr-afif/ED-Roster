@@ -7,7 +7,9 @@ export {
   isCourseShiftCode,
 } from './courseEngine';
 export type {
+  CourseAttendanceRole,
   CourseMetadataRecord,
+  CourseScope,
   CourseSessionRow,
   CourseStaffIdentity,
   EffectiveCourseDay,

@@ -19,12 +19,14 @@ import { Fragment, useMemo, useState } from 'react';
 import { isAdminPtpoUser, isEpUser, useAuthBoundary } from '@/platform/auth';
 import { SkeletonCardList, useToast } from '@/shared/ui';
 import { buildCourseCsv, buildMoCourseSummaries, groupCourseSessions } from './courseEngine';
-import type { CourseSessionRow } from './types';
+import type { CourseAttendanceRole, CourseScope, CourseSessionRow } from './types';
 import { useCourseRecords } from './useCourseRecords';
 
 interface DraftEdit {
   courseTitle: string;
   comments: string;
+  attendanceRole: CourseAttendanceRole | null;
+  courseScope: CourseScope | null;
 }
 
 function parseIsoParts(iso: string): { year: number; month: number; day: number } | null {
@@ -206,12 +208,26 @@ export function CourseRecordsSection() {
 
       if (q) {
         const monthHeader = formatMonthGroupHeader(session.startDate.slice(0, 7)).toLowerCase();
+        const roleSearch =
+          session.attendanceRole === 'ajk'
+            ? 'ajk'
+            : session.attendanceRole === 'participant'
+              ? 'participant'
+              : '';
+        const scopeSearch =
+          session.courseScope === 'internal'
+            ? 'internal'
+            : session.courseScope === 'external'
+              ? 'external'
+              : '';
         const haystack = [
           session.rosterName,
           session.staffName,
           session.staffCode ?? '',
           session.courseTitle,
           session.comments,
+          roleSearch,
+          scopeSearch,
           session.startDate,
           monthHeader,
         ]
@@ -266,7 +282,9 @@ export function CourseRecordsSection() {
       if (!edit) continue;
       if (
         edit.courseTitle.trim() !== session.courseTitle.trim() ||
-        edit.comments.trim() !== session.comments.trim()
+        edit.comments.trim() !== session.comments.trim() ||
+        edit.attendanceRole !== session.attendanceRole ||
+        edit.courseScope !== session.courseScope
       ) {
         result.push({ session, edit });
       }
@@ -285,6 +303,8 @@ export function CourseRecordsSection() {
       draftEdits[session.id] ?? {
         courseTitle: session.courseTitle,
         comments: session.comments,
+        attendanceRole: session.attendanceRole,
+        courseScope: session.courseScope,
       }
     );
   };
@@ -294,15 +314,23 @@ export function CourseRecordsSection() {
     if (!edit) return false;
     return (
       edit.courseTitle.trim() !== session.courseTitle.trim() ||
-      edit.comments.trim() !== session.comments.trim()
+      edit.comments.trim() !== session.comments.trim() ||
+      edit.attendanceRole !== session.attendanceRole ||
+      edit.courseScope !== session.courseScope
     );
   };
 
-  const handleFieldChange = (session: CourseSessionRow, field: keyof DraftEdit, value: string) => {
+  const handleFieldChange = <K extends keyof DraftEdit>(
+    session: CourseSessionRow,
+    field: K,
+    value: DraftEdit[K],
+  ) => {
     setDraftEdits((prev) => {
       const current = prev[session.id] ?? {
         courseTitle: session.courseTitle,
         comments: session.comments,
+        attendanceRole: session.attendanceRole,
+        courseScope: session.courseScope,
       };
       return {
         ...prev,
@@ -331,6 +359,8 @@ export function CourseRecordsSection() {
         dates: session.dates,
         courseTitle: values.courseTitle,
         comments: values.comments,
+        attendanceRole: values.attendanceRole,
+        courseScope: values.courseScope,
       });
       handleResetRow(session.id);
       showToast('Course details saved ✓');
@@ -358,6 +388,8 @@ export function CourseRecordsSection() {
           dates: session.dates,
           courseTitle: edit.courseTitle,
           comments: edit.comments,
+          attendanceRole: edit.attendanceRole,
+          courseScope: edit.courseScope,
         })),
       );
       const savedIds = new Set(editableDirty.map(({ session }) => session.id));
@@ -556,19 +588,30 @@ export function CourseRecordsSection() {
           </div>
         )}
 
-        <div className="rounded-[20px] border border-[#E7E5E4] border-t-[3px] border-t-[#047857] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setStatusFilter((prev) => (prev === 'logged' ? 'all' : 'logged'))}
+          className={`text-left rounded-[20px] border border-t-[3px] border-t-[#047857] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] flex items-center justify-between gap-2 transition cursor-pointer ${
+            statusFilter === 'logged'
+              ? 'border-[#047857] ring-2 ring-[#A7F3D0]'
+              : 'border-[#E7E5E4] hover:border-[#047857]/60'
+          }`}
+          title="Click to filter logged courses"
+        >
           <div className="min-w-0">
             <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.04em] text-[#57534E]">
               Details Logged
             </p>
             <p className="mt-0.5 text-[10.5px] font-semibold text-[#78716C] tabular-nums">
-              {kpiStats.completionPct}% complete
+              {statusFilter === 'logged'
+                ? 'Filter active'
+                : `${kpiStats.completionPct}% · Tap to filter`}
             </p>
           </div>
           <span className="shrink-0 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-base sm:text-lg font-black text-[#065F46] tabular-nums">
             {kpiStats.loggedCount}
           </span>
-        </div>
+        </button>
 
         <button
           type="button"
@@ -792,8 +835,9 @@ export function CourseRecordsSection() {
                     {effectiveView === 'department' && (
                       <th className="py-2.5 px-3 w-[165px]">Medical Officer</th>
                     )}
-                    <th className="py-2.5 px-3 min-w-[230px]">Course Title</th>
-                    <th className="py-2.5 px-3 min-w-[240px]">Comments (Venue / Organiser)</th>
+                    <th className="py-2.5 px-3 min-w-[210px]">Course Title</th>
+                    <th className="py-2.5 px-3 w-[180px]">Role &amp; Type</th>
+                    <th className="py-2.5 px-3 min-w-[210px]">Comments (Venue / Organiser)</th>
                     <th className="py-2.5 px-4 w-[135px] text-right">Status</th>
                   </tr>
                 </thead>
@@ -802,7 +846,7 @@ export function CourseRecordsSection() {
                     <Fragment key={group.monthKey}>
                       <tr className="bg-[#FAF8F5]/75">
                         <td
-                          colSpan={effectiveView === 'department' ? 5 : 4}
+                          colSpan={effectiveView === 'department' ? 6 : 5}
                           className="py-1.5 px-4 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#0F766E] border-y border-[#EFECE6]"
                         >
                           <div className="flex items-center justify-between">
@@ -908,6 +952,117 @@ export function CourseRecordsSection() {
                                 <div className="text-xs font-semibold text-[#18181B]">
                                   {session.courseTitle || (
                                     <span className="text-[#A8A29E] italic">Not specified</span>
+                                  )}
+                                </div>
+                              )}
+                            </td>
+
+                            {/* Role & Type Toggles */}
+                            <td className="py-2 px-3 align-top">
+                              {editable ? (
+                                <div className="space-y-1.5">
+                                  <div
+                                    role="group"
+                                    aria-label={`Attendance role for ${session.rosterName} on ${session.startDate}`}
+                                    className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
+                                  >
+                                    <button
+                                      type="button"
+                                      aria-pressed={values.attendanceRole === 'ajk'}
+                                      onClick={() =>
+                                        handleFieldChange(
+                                          session,
+                                          'attendanceRole',
+                                          values.attendanceRole === 'ajk' ? null : 'ajk',
+                                        )
+                                      }
+                                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition cursor-pointer ${
+                                        values.attendanceRole === 'ajk'
+                                          ? 'bg-[#18181B] text-white shadow-2xs'
+                                          : 'text-[#57534E] hover:text-[#18181B]'
+                                      }`}
+                                    >
+                                      AJK
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-pressed={values.attendanceRole === 'participant'}
+                                      onClick={() =>
+                                        handleFieldChange(
+                                          session,
+                                          'attendanceRole',
+                                          values.attendanceRole === 'participant'
+                                            ? null
+                                            : 'participant',
+                                        )
+                                      }
+                                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition cursor-pointer ${
+                                        values.attendanceRole === 'participant'
+                                          ? 'bg-[#0F766E] text-white shadow-2xs'
+                                          : 'text-[#57534E] hover:text-[#18181B]'
+                                      }`}
+                                    >
+                                      Participant
+                                    </button>
+                                  </div>
+
+                                  <div
+                                    role="group"
+                                    aria-label={`Course type for ${session.rosterName} on ${session.startDate}`}
+                                    className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
+                                  >
+                                    <button
+                                      type="button"
+                                      aria-pressed={values.courseScope === 'internal'}
+                                      onClick={() =>
+                                        handleFieldChange(
+                                          session,
+                                          'courseScope',
+                                          values.courseScope === 'internal' ? null : 'internal',
+                                        )
+                                      }
+                                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition cursor-pointer ${
+                                        values.courseScope === 'internal'
+                                          ? 'bg-[#0F766E] text-white shadow-2xs'
+                                          : 'text-[#57534E] hover:text-[#18181B]'
+                                      }`}
+                                    >
+                                      Internal
+                                    </button>
+                                    <button
+                                      type="button"
+                                      aria-pressed={values.courseScope === 'external'}
+                                      onClick={() =>
+                                        handleFieldChange(
+                                          session,
+                                          'courseScope',
+                                          values.courseScope === 'external' ? null : 'external',
+                                        )
+                                      }
+                                      className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold transition cursor-pointer ${
+                                        values.courseScope === 'external'
+                                          ? 'bg-[#EA580C] text-white shadow-2xs'
+                                          : 'text-[#57534E] hover:text-[#18181B]'
+                                      }`}
+                                    >
+                                      External
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex flex-wrap gap-1">
+                                  {session.attendanceRole && (
+                                    <span className="rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2 py-0.5 text-[10px] font-extrabold text-[#18181B]">
+                                      {session.attendanceRole === 'ajk' ? 'AJK' : 'Participant'}
+                                    </span>
+                                  )}
+                                  {session.courseScope && (
+                                    <span className="rounded-full border border-[#FDBA74] bg-[#FFEDD5] px-2 py-0.5 text-[10px] font-extrabold text-[#9A3412]">
+                                      {session.courseScope === 'internal' ? 'Internal' : 'External'}
+                                    </span>
+                                  )}
+                                  {!session.attendanceRole && !session.courseScope && (
+                                    <span className="text-xs text-[#A8A29E]">—</span>
                                   )}
                                 </div>
                               )}
@@ -1095,6 +1250,93 @@ export function CourseRecordsSection() {
                             placeholder="Course title (e.g. ATLS, POCUS)..."
                             className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
                           />
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div
+                              role="group"
+                              aria-label={`Attendance role for ${session.rosterName} on ${session.startDate}`}
+                              className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={values.attendanceRole === 'ajk'}
+                                onClick={() =>
+                                  handleFieldChange(
+                                    session,
+                                    'attendanceRole',
+                                    values.attendanceRole === 'ajk' ? null : 'ajk',
+                                  )
+                                }
+                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                  values.attendanceRole === 'ajk'
+                                    ? 'bg-[#18181B] text-white shadow-2xs'
+                                    : 'text-[#57534E]'
+                                }`}
+                              >
+                                AJK
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={values.attendanceRole === 'participant'}
+                                onClick={() =>
+                                  handleFieldChange(
+                                    session,
+                                    'attendanceRole',
+                                    values.attendanceRole === 'participant' ? null : 'participant',
+                                  )
+                                }
+                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                  values.attendanceRole === 'participant'
+                                    ? 'bg-[#0F766E] text-white shadow-2xs'
+                                    : 'text-[#57534E]'
+                                }`}
+                              >
+                                Participant
+                              </button>
+                            </div>
+
+                            <div
+                              role="group"
+                              aria-label={`Course type for ${session.rosterName} on ${session.startDate}`}
+                              className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
+                            >
+                              <button
+                                type="button"
+                                aria-pressed={values.courseScope === 'internal'}
+                                onClick={() =>
+                                  handleFieldChange(
+                                    session,
+                                    'courseScope',
+                                    values.courseScope === 'internal' ? null : 'internal',
+                                  )
+                                }
+                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                  values.courseScope === 'internal'
+                                    ? 'bg-[#0F766E] text-white shadow-2xs'
+                                    : 'text-[#57534E]'
+                                }`}
+                              >
+                                Internal
+                              </button>
+                              <button
+                                type="button"
+                                aria-pressed={values.courseScope === 'external'}
+                                onClick={() =>
+                                  handleFieldChange(
+                                    session,
+                                    'courseScope',
+                                    values.courseScope === 'external' ? null : 'external',
+                                  )
+                                }
+                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                  values.courseScope === 'external'
+                                    ? 'bg-[#EA580C] text-white shadow-2xs'
+                                    : 'text-[#57534E]'
+                                }`}
+                              >
+                                External
+                              </button>
+                            </div>
+                          </div>
                           <textarea
                             rows={2}
                             maxLength={1000}
@@ -1117,6 +1359,20 @@ export function CourseRecordsSection() {
                           {session.comments && (
                             <div className="text-[11px] font-medium text-[#57534E] whitespace-pre-wrap">
                               {session.comments}
+                            </div>
+                          )}
+                          {(session.attendanceRole || session.courseScope) && (
+                            <div className="flex flex-wrap gap-1 pt-0.5">
+                              {session.attendanceRole && (
+                                <span className="rounded-full border border-[#E7E5E4] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#18181B]">
+                                  {session.attendanceRole === 'ajk' ? 'AJK' : 'Participant'}
+                                </span>
+                              )}
+                              {session.courseScope && (
+                                <span className="rounded-full border border-[#FDBA74] bg-[#FFEDD5] px-2 py-0.5 text-[10px] font-extrabold text-[#9A3412]">
+                                  {session.courseScope === 'internal' ? 'Internal' : 'External'}
+                                </span>
+                              )}
                             </div>
                           )}
                         </div>

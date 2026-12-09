@@ -4,17 +4,31 @@ import { queryKeys } from '@/platform/query';
 import { supabase } from '@/platform/supabase';
 import { extractEffectiveCourseDays } from './courseEngine';
 import type {
+  CourseAttendanceRole,
   CourseMetadataRecord,
+  CourseScope,
   CourseStaffIdentity,
   RawAmendmentCourseLine,
   RawPlannedCourseRow,
 } from './types';
+
+function normalizeAttendanceRole(val: string | null | undefined): CourseAttendanceRole | null {
+  if (val === 'ajk' || val === 'participant') return val;
+  return null;
+}
+
+function normalizeCourseScope(val: string | null | undefined): CourseScope | null {
+  if (val === 'internal' || val === 'external') return val;
+  return null;
+}
 
 export interface SaveCourseSessionInput {
   staffId: number;
   dates: string[];
   courseTitle: string;
   comments: string;
+  attendanceRole: CourseAttendanceRole | null;
+  courseScope: CourseScope | null;
 }
 
 export interface UseCourseRecordsOptions {
@@ -179,7 +193,9 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
 
       let query = supabase
         .from('mo_course_records')
-        .select('staff_id, course_date, course_title, comments, updated_at')
+        .select(
+          'staff_id, course_date, course_title, comments, attendance_role, course_scope, updated_at',
+        )
         .gte('course_date', yearStart)
         .lte('course_date', yearEnd)
         .order('course_date', { ascending: true });
@@ -196,6 +212,8 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
         courseDate: r.course_date,
         courseTitle: r.course_title ?? '',
         comments: r.comments ?? '',
+        attendanceRole: normalizeAttendanceRole(r.attendance_role),
+        courseScope: normalizeCourseScope(r.course_scope),
         updatedAt: r.updated_at ?? null,
       }));
     },
@@ -207,9 +225,11 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
     mutationFn: async (input: SaveCourseSessionInput) => {
       const courseTitle = input.courseTitle.trim();
       const comments = input.comments.trim();
+      const attendanceRole = input.attendanceRole ?? null;
+      const courseScope = input.courseScope ?? null;
       if (input.dates.length === 0) return;
 
-      if (!courseTitle && !comments) {
+      if (!courseTitle && !comments && !attendanceRole && !courseScope) {
         const { error } = await supabase
           .from('mo_course_records')
           .delete()
@@ -225,6 +245,8 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
         course_date: courseDate,
         course_title: courseTitle,
         comments,
+        attendance_role: attendanceRole,
+        course_scope: courseScope,
       }));
 
       const { error } = await supabase
@@ -248,13 +270,17 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
         course_date: string;
         course_title: string;
         comments: string;
+        attendance_role: CourseAttendanceRole | null;
+        course_scope: CourseScope | null;
       }> = [];
       const deleteGroups: Array<{ staffId: number; dates: string[] }> = [];
 
       for (const item of inputs) {
         const title = item.courseTitle.trim();
         const comments = item.comments.trim();
-        if (!title && !comments) {
+        const attendanceRole = item.attendanceRole ?? null;
+        const courseScope = item.courseScope ?? null;
+        if (!title && !comments && !attendanceRole && !courseScope) {
           if (item.dates.length > 0) {
             deleteGroups.push({ staffId: item.staffId, dates: item.dates });
           }
@@ -265,6 +291,8 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
               course_date: d,
               course_title: title,
               comments,
+              attendance_role: attendanceRole,
+              course_scope: courseScope,
             });
           }
         }

@@ -70,7 +70,32 @@ const mockHookReturn = {
       isAmended: false,
     },
   ],
-  metadataMap: new Map(),
+  metadataMap: new Map([
+    [
+      '1_2026-06-26',
+      {
+        staffId: 1,
+        courseDate: '2026-06-26',
+        courseTitle: 'ATLS Provider',
+        comments: 'HSAAS',
+        attendanceRole: 'participant',
+        courseScope: 'internal',
+        updatedAt: null,
+      },
+    ],
+    [
+      '1_2026-06-27',
+      {
+        staffId: 1,
+        courseDate: '2026-06-27',
+        courseTitle: 'ATLS Provider',
+        comments: 'HSAAS',
+        attendanceRole: 'participant',
+        courseScope: 'internal',
+        updatedAt: null,
+      },
+    ],
+  ]),
   saveSessionDetailsMutation: {
     mutateAsync: mockSaveMutateAsync,
     isPending: false,
@@ -127,6 +152,26 @@ describe('CourseRecordsSection', () => {
 
     fireEvent.change(firstInput, { target: { value: 'POCUS Workshop' } });
 
+    const roleGroup = screen.getAllByRole('group', {
+      name: /Attendance role for Siti on 2026-04-12/i,
+    })[0];
+    const scopeGroup = screen.getAllByRole('group', {
+      name: /Course type for Siti on 2026-04-12/i,
+    })[0];
+    expect(roleGroup).toBeDefined();
+    expect(scopeGroup).toBeDefined();
+    if (!roleGroup || !scopeGroup) return;
+
+    const ajkBtn = roleGroup.querySelector('button');
+    const scopeBtns = scopeGroup.querySelectorAll('button');
+    const externalBtn = scopeBtns[1];
+    expect(ajkBtn).toBeTruthy();
+    expect(externalBtn).toBeTruthy();
+    if (!ajkBtn || !externalBtn) return;
+
+    fireEvent.click(ajkBtn);
+    fireEvent.click(externalBtn);
+
     const saveButtons = screen.getAllByRole('button', { name: /Save/i });
     const rowSaveBtn = saveButtons.find((btn) => btn.textContent?.trim() === 'Save');
     expect(rowSaveBtn).toBeDefined();
@@ -140,8 +185,36 @@ describe('CourseRecordsSection', () => {
         dates: ['2026-04-12'],
         courseTitle: 'POCUS Workshop',
         comments: '',
+        attendanceRole: 'ajk',
+        courseScope: 'external',
       });
     });
+  });
+
+  it('filters to logged courses when clicking the Details Logged KPI card', () => {
+    render(<CourseRecordsSection />);
+
+    // Both Owner (logged) and Siti (pending) are initially visible
+    expect(
+      screen.getAllByLabelText(/Course title for Owner on 2026-06-26/i).length,
+    ).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText(/Course title for Siti on 2026-04-12/i).length).toBeGreaterThan(
+      0,
+    );
+
+    const loggedCard = screen.getByRole('button', { name: /Details Logged/i });
+    fireEvent.click(loggedCard);
+
+    expect(
+      screen.getAllByLabelText(/Course title for Owner on 2026-06-26/i).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByLabelText(/Course title for Siti on 2026-04-12/i)).not.toBeInTheDocument();
+
+    // Clicking again clears the filter
+    fireEvent.click(loggedCard);
+    expect(screen.getAllByLabelText(/Course title for Siti on 2026-04-12/i).length).toBeGreaterThan(
+      0,
+    );
   });
 
   it('restricts regular MO users to only their own attended courses', () => {

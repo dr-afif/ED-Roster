@@ -176,13 +176,25 @@ export function groupCourseSessions(
         return {
           title: (meta?.courseTitle ?? '').trim(),
           comments: (meta?.comments ?? '').trim(),
+          attendanceRole: meta?.attendanceRole ?? null,
+          courseScope: meta?.courseScope ?? null,
           updatedAt: meta?.updatedAt ?? null,
         };
       });
 
-      const firstMeta = dayMetas[0] ?? { title: '', comments: '', updatedAt: null };
+      const firstMeta = dayMetas[0] ?? {
+        title: '',
+        comments: '',
+        attendanceRole: null,
+        courseScope: null,
+        updatedAt: null,
+      };
       const allMetaIdentical = dayMetas.every(
-        (m) => m.title === firstMeta.title && m.comments === firstMeta.comments,
+        (m) =>
+          m.title === firstMeta.title &&
+          m.comments === firstMeta.comments &&
+          m.attendanceRole === firstMeta.attendanceRole &&
+          m.courseScope === firstMeta.courseScope,
       );
 
       if (run.length > 1 && !isManuallySplit && allMetaIdentical) {
@@ -213,6 +225,8 @@ export function groupCourseSessions(
           dayCount: run.length,
           courseTitle: firstMeta.title,
           comments: firstMeta.comments,
+          attendanceRole: firstMeta.attendanceRole,
+          courseScope: firstMeta.courseScope,
           rosterNotes: Array.from(notesSet),
           hasAmendedDay,
           canSplit: true,
@@ -221,7 +235,13 @@ export function groupCourseSessions(
         });
       } else {
         run.forEach((d, idx) => {
-          const meta = dayMetas[idx] ?? { title: '', comments: '', updatedAt: null };
+          const meta = dayMetas[idx] ?? {
+            title: '',
+            comments: '',
+            attendanceRole: null,
+            courseScope: null,
+            updatedAt: null,
+          };
           sessions.push({
             id: `${staffId}_${d.courseDate}_${d.courseDate}`,
             runKey,
@@ -235,6 +255,8 @@ export function groupCourseSessions(
             dayCount: 1,
             courseTitle: meta.title,
             comments: meta.comments,
+            attendanceRole: meta.attendanceRole,
+            courseScope: meta.courseScope,
             rosterNotes: d.rosterNote ? [d.rosterNote] : [],
             hasAmendedDay: d.isAmended,
             canSplit: false,
@@ -322,14 +344,28 @@ export function buildCourseCsv(
   includeStaffColumn: boolean,
 ): string {
   const headers = includeStaffColumn
-    ? ['Date(s)', 'Days', 'Medical Officer', 'Staff Code', 'Course Title', 'Comments', 'Status']
-    : ['Date(s)', 'Days', 'Course Title', 'Comments', 'Status'];
+    ? [
+        'Date(s)',
+        'Days',
+        'Medical Officer',
+        'Staff Code',
+        'Course Title',
+        'Role',
+        'Type',
+        'Comments',
+        'Status',
+      ]
+    : ['Date(s)', 'Days', 'Course Title', 'Role', 'Type', 'Comments', 'Status'];
 
   const lines = [headers.map(escapeCsvCell).join(',')];
 
   for (const s of sessions) {
     const dateLabel = s.dayCount > 1 ? `${s.startDate} to ${s.endDate}` : s.startDate;
     const statusLabel = s.courseTitle.trim().length > 0 ? 'Logged' : 'Pending';
+    const roleLabel =
+      s.attendanceRole === 'ajk' ? 'AJK' : s.attendanceRole === 'participant' ? 'Participant' : '';
+    const scopeLabel =
+      s.courseScope === 'internal' ? 'Internal' : s.courseScope === 'external' ? 'External' : '';
     const row = includeStaffColumn
       ? [
           dateLabel,
@@ -337,10 +373,20 @@ export function buildCourseCsv(
           s.rosterName,
           s.staffCode ?? '',
           s.courseTitle,
+          roleLabel,
+          scopeLabel,
           s.comments,
           statusLabel,
         ]
-      : [dateLabel, String(s.dayCount), s.courseTitle, s.comments, statusLabel];
+      : [
+          dateLabel,
+          String(s.dayCount),
+          s.courseTitle,
+          roleLabel,
+          scopeLabel,
+          s.comments,
+          statusLabel,
+        ];
 
     lines.push(row.map(escapeCsvCell).join(','));
   }

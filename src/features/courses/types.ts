@@ -1,3 +1,6 @@
+export type CourseAttendanceRole = 'ajk' | 'participant';
+export type CourseScope = 'internal' | 'external';
+
 export interface CourseStaffIdentity {
   id: number;
   name: string;
@@ -42,6 +45,8 @@ export interface CourseMetadataRecord {
   courseDate: string;
   courseTitle: string;
   comments: string;
+  attendanceRole: CourseAttendanceRole | null;
+  courseScope: CourseScope | null;
   updatedAt: string | null;
 }
 
@@ -58,6 +63,8 @@ export interface CourseSessionRow {
   dayCount: number;
   courseTitle: string;
   comments: string;
+  attendanceRole: CourseAttendanceRole | null;
+  courseScope: CourseScope | null;
   rosterNotes: string[];
   hasAmendedDay: boolean;
   canSplit: boolean;
