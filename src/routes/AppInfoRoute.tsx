@@ -1,7 +1,7 @@
 import { Code2, Database, Globe, Info, ShieldCheck, UserCheck } from 'lucide-react';
 import { useSupabaseMetadata } from '@/platform/supabase';
 
-const APP_VERSION = '2.0.0';
+const APP_VERSION = '2.1.0';
 
 export function AppInfoRoute() {
   const metadata = useSupabaseMetadata();
@@ -118,8 +118,8 @@ export function AppInfoRoute() {
           &copy; {currentYear} Dr. Muhammad Afif &middot; Emergency Department, HSAAS UPM
         </p>
         <p className="mt-0.5 text-[11px] font-medium text-[#78716C]">
-          All rights reserved. Built for internal clinical scheduling, leave requests, and GHKA
-          tracking.
+          All rights reserved. Built for internal clinical scheduling, leave requests, courses, CME,
+          and GHKA tracking.
         </p>
       </div>
     </div>

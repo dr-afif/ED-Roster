@@ -1,5 +1,5 @@
 /* RESQ Workforce & Roster Service Worker */
-const CACHE_VERSION = 'resq-ed-pwa-v4';
+const CACHE_VERSION = 'resq-ed-pwa-v5';
 const IS_DEV_TUNNEL =
   self.location.hostname === 'localhost' ||
   self.location.hostname === '127.0.0.1' ||

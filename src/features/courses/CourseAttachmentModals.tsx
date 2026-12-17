@@ -10,6 +10,7 @@ import {
   Paperclip,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Modal, useToast } from '@/shared/ui';
@@ -74,6 +75,8 @@ export function CourseAttachmentsModal({
   const [linkUrl, setLinkUrl] = useState('');
   const [linkLabel, setLinkLabel] = useState('');
   const [deletingId, setDeletingId] = useState<number | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
 
   if (!session) return null;
 
@@ -121,6 +124,7 @@ export function CourseAttachmentsModal({
     setDeletingId(att.id);
     try {
       await onDelete(att);
+      setConfirmDeleteId(null);
       showToast('Attachment removed ✓');
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to remove attachment');
@@ -216,22 +220,42 @@ export function CourseAttachmentsModal({
                       >
                         <ExternalLink className="h-3 w-3" />
                       </a>
-                      {canEdit && (
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteClick(att)}
-                          disabled={isDeleting && deletingId === att.id}
-                          title="Remove attachment"
-                          aria-label={`Remove ${att.fileName}`}
-                          className="rounded-full border border-[#E7E5E4] bg-white p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
-                        >
-                          {isDeleting && deletingId === att.id ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
+                      {canEdit &&
+                        (confirmDeleteId === att.id ? (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={() => void handleDeleteClick(att)}
+                              disabled={isDeleting && deletingId === att.id}
+                              className="min-h-[30px] inline-flex items-center gap-1 rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-extrabold text-white hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                            >
+                              {isDeleting && deletingId === att.id ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <span>Confirm</span>
+                              )}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteId(null)}
+                              disabled={isDeleting}
+                              className="min-h-[30px] rounded-full border border-[#E7E5E4] bg-white px-2 py-1 text-[10px] font-extrabold text-[#57534E] cursor-pointer"
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setConfirmDeleteId(att.id)}
+                            disabled={isDeleting && deletingId === att.id}
+                            title="Remove attachment"
+                            aria-label={`Remove ${att.fileName}`}
+                            className="rounded-full border border-[#E7E5E4] bg-white p-1.5 text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                          >
                             <Trash2 className="h-3 w-3" />
-                          )}
-                        </button>
-                      )}
+                          </button>
+                        ))}
                     </div>
                   </div>
                 );
@@ -301,7 +325,7 @@ export function CourseAttachmentsModal({
             </div>
 
             {mode === 'upload' ? (
-              <form onSubmit={(e) => void handleUploadSubmit(e)} className="space-y-2.5">
+              <form onSubmit={(e) => void handleUploadSubmit(e)} className="space-y-3">
                 <div className="rounded-xl border border-[#E7E5E4] bg-white px-3 py-2 text-[10.5px] font-semibold text-[#57534E]">
                   Target folder:{' '}
                   <span className="font-extrabold text-[#18181B]">
@@ -310,21 +334,69 @@ export function CourseAttachmentsModal({
                   </span>
                 </div>
 
-                <input
-                  type="file"
-                  accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
-                  aria-label="Choose course attachment file"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                  className="block w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-semibold text-[#18181B] file:mr-3 file:rounded-full file:border-0 file:bg-[#F0FDFA] file:px-3 file:py-1 file:text-[11px] file:font-extrabold file:text-[#0F766E] hover:file:bg-[#CCFBF1]"
-                />
-                <p className="text-[10px] font-medium text-[#78716C]">
-                  PDF, JPG, PNG, or WebP up to 10 MB.
-                </p>
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                    const dropped = e.dataTransfer.files?.[0] ?? null;
+                    if (dropped) setSelectedFile(dropped);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-5 text-center transition cursor-pointer ${
+                    isDragging
+                      ? 'border-[#0F766E] bg-[#F0FDFA]'
+                      : 'border-[#D6D3D1] bg-white hover:border-[#0F766E]/60 hover:bg-[#FAF8F5]'
+                  }`}
+                >
+                  <input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp"
+                    aria-label="Choose course attachment file"
+                    onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                    className="sr-only"
+                  />
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F0FDFA] text-[#0F766E]">
+                    <Upload className="h-4 w-4" />
+                  </div>
+                  <div className="text-xs font-extrabold text-[#18181B]">
+                    {selectedFile
+                      ? 'Tap or drop to replace file'
+                      : 'Drop file here or tap to browse'}
+                  </div>
+                  <div className="text-[10.5px] font-medium text-[#78716C]">
+                    PDF, JPG, PNG, or WebP · up to 10 MB
+                  </div>
+                </label>
+
+                {selectedFile && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-extrabold text-[#18181B]">
+                        {selectedFile.name}
+                      </div>
+                      <div className="text-[10px] font-semibold text-[#0F766E]">
+                        {formatBytes(selectedFile.size)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFile(null)}
+                      aria-label="Clear selected file"
+                      className="rounded-full p-1 text-[#57534E] hover:bg-white hover:text-[#18181B] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 <button
                   type="submit"
                   disabled={!selectedFile || isUploading}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isUploading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -343,7 +415,7 @@ export function CourseAttachmentsModal({
                     value={linkUrl}
                     onChange={(e) => setLinkUrl(e.target.value)}
                     placeholder="Paste Google Drive or document link (https://...)"
-                    className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:border-[#0F766E]"
+                    className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:border-[#0F766E]"
                   />
                   {detectedDriveId && (
                     <p className="mt-1 text-[10px] font-extrabold text-[#0F766E]">
@@ -358,13 +430,13 @@ export function CourseAttachmentsModal({
                   value={linkLabel}
                   onChange={(e) => setLinkLabel(e.target.value)}
                   placeholder="Optional label (e.g. ATLS e-Certificate)"
-                  className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:border-[#0F766E]"
+                  className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:border-[#0F766E]"
                 />
 
                 <button
                   type="submit"
                   disabled={!linkUrl.trim() || isLinking}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isLinking ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -449,7 +521,7 @@ export function CourseAttachmentPreviewModal({
               <a
                 href={blobUrl}
                 download={attachment.fileName}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5]"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5]"
               >
                 <Download className="h-3.5 w-3.5 text-[#0F766E]" />
                 <span>Download</span>
@@ -459,7 +531,7 @@ export function CourseAttachmentPreviewModal({
               href={attachment.externalUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5]"
             >
               <ExternalLink className="h-3.5 w-3.5 text-[#0F766E]" />
               <span>Open in Drive</span>
@@ -468,7 +540,7 @@ export function CourseAttachmentPreviewModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full bg-[#18181B] px-4 py-1.5 text-xs font-extrabold text-white hover:bg-stone-800 cursor-pointer"
+            className="rounded-full bg-[#18181B] px-4 py-2 text-xs font-extrabold text-white hover:bg-stone-800 cursor-pointer"
           >
             Close
           </button>
@@ -476,24 +548,24 @@ export function CourseAttachmentPreviewModal({
       }
     >
       {isLoading ? (
-        <div className="flex h-[55vh] flex-col items-center justify-center gap-2 text-[#57534E]">
+        <div className="flex h-[55dvh] flex-col items-center justify-center gap-2 text-[#57534E]">
           <Loader2 className="h-6 w-6 animate-spin text-[#0F766E]" />
           <span className="text-xs font-bold">Loading document preview from Google Drive...</span>
         </div>
       ) : blobUrl ? (
         isImage ? (
-          <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5] p-2">
+          <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5] p-2">
             <img
               src={blobUrl}
               alt={attachment.fileName}
-              className="max-h-[62vh] w-auto rounded-xl object-contain"
+              className="max-h-[67dvh] w-auto rounded-xl object-contain"
             />
           </div>
         ) : (
           <iframe
             title={attachment.fileName}
             src={blobUrl}
-            className="h-[65vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
+            className="h-[70dvh] sm:h-[68vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
           />
         )
       ) : driveEmbedUrl ? (
@@ -506,7 +578,7 @@ export function CourseAttachmentPreviewModal({
           <iframe
             title={attachment.fileName}
             src={driveEmbedUrl}
-            className="h-[65vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
+            className="h-[70dvh] sm:h-[68vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
           />
         </div>
       ) : (

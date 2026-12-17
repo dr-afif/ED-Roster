@@ -1,4 +1,5 @@
 import {
+  CalendarCheck,
   Download,
   ExternalLink,
   Eye,
@@ -10,8 +11,10 @@ import {
   RefreshCw,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { APP_TIMEZONE } from '@/shared/dates';
 import { Modal, useToast } from '@/shared/ui';
 import {
   CME_DRIVE_SLIDES_FOLDER_URL,
@@ -28,6 +31,27 @@ import type {
 } from './types';
 import { fetchCmeSlidePreviewBlob, fetchDriveSlideFiles } from './useCmeSessions';
 
+function formatDriveFileBadge(mimeType: string | undefined, fileName: string): string {
+  const mime = (mimeType ?? '').toLowerCase();
+  const lower = fileName.toLowerCase();
+  if (mime === 'application/pdf' || lower.endsWith('.pdf')) return 'PDF';
+  if (mime.includes('presentation') || lower.endsWith('.pptx') || lower.endsWith('.ppt')) {
+    return 'PPT';
+  }
+  if (mime.startsWith('image/') || /\.(png|jpe?g|webp)$/.test(lower)) return 'IMG';
+  return 'FILE';
+}
+
+function formatShortDriveDate(iso: string | undefined): string {
+  if (!iso) return '';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '';
+  return dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+function getTodayMalaysiaIso(): string {
+  return new Date().toLocaleDateString('en-CA', { timeZone: APP_TIMEZONE });
+}
 function formatBytes(bytes: number | null | undefined): string {
   if (!bytes || bytes <= 0) return '';
   if (bytes < 1024) return `${bytes} B`;
@@ -76,6 +100,7 @@ export function CmeSlideManagerModal({
   const [isLoadingDrive, setIsLoadingDrive] = useState(false);
   const [driveError, setDriveError] = useState<string | null>(null);
   const [driveSearch, setDriveSearch] = useState('');
+  const [isDragging, setIsDragging] = useState(false);
 
   if (!session) return null;
 
@@ -289,7 +314,7 @@ export function CmeSlideManagerModal({
             </div>
 
             {mode === 'upload' && (
-              <form onSubmit={(e) => void handleUploadSubmit(e)} className="space-y-2.5">
+              <form onSubmit={(e) => void handleUploadSubmit(e)} className="space-y-3">
                 <div className="rounded-xl border border-[#E7E5E4] bg-white px-3 py-2 text-[10.5px] font-semibold text-[#57534E]">
                   Target folder:{' '}
                   <span className="font-extrabold text-[#18181B]">
@@ -297,21 +322,69 @@ export function CmeSlideManagerModal({
                   </span>
                 </div>
 
-                <input
-                  type="file"
-                  accept=".pdf,.pptx,.ppt,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,image/jpeg,image/png,image/webp"
-                  aria-label="Choose CME slide file"
-                  onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                  className="block w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-semibold text-[#18181B] file:mr-3 file:rounded-full file:border-0 file:bg-[#F0FDFA] file:px-3 file:py-1 file:text-[11px] file:font-extrabold file:text-[#0F766E] hover:file:bg-[#CCFBF1]"
-                />
-                <p className="text-[10px] font-medium text-[#78716C]">
-                  PDF, PPTX, PPT, or images up to 15 MB.
-                </p>
+                <label
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragging(true);
+                  }}
+                  onDragLeave={() => setIsDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragging(false);
+                    const dropped = e.dataTransfer.files?.[0] ?? null;
+                    if (dropped) setSelectedFile(dropped);
+                  }}
+                  className={`flex flex-col items-center justify-center gap-1.5 rounded-2xl border-2 border-dashed px-4 py-5 text-center transition cursor-pointer ${
+                    isDragging
+                      ? 'border-[#0F766E] bg-[#F0FDFA]'
+                      : 'border-[#D6D3D1] bg-white hover:border-[#0F766E]/60 hover:bg-[#FAF8F5]'
+                  }`}
+                >
+                  <input
+                    type="file"
+                    accept=".pdf,.pptx,.ppt,.jpg,.jpeg,.png,.webp,application/pdf,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/vnd.ms-powerpoint,image/jpeg,image/png,image/webp"
+                    aria-label="Choose CME slide file"
+                    onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                    className="sr-only"
+                  />
+                  <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F0FDFA] text-[#0F766E]">
+                    <Upload className="h-4 w-4" />
+                  </div>
+                  <div className="text-xs font-extrabold text-[#18181B]">
+                    {selectedFile
+                      ? 'Tap or drop to replace file'
+                      : 'Drop slides here or tap to browse'}
+                  </div>
+                  <div className="text-[10.5px] font-medium text-[#78716C]">
+                    PDF, PPTX, PPT, JPG, PNG, WebP · up to 15 MB
+                  </div>
+                </label>
+
+                {selectedFile && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-2">
+                    <div className="min-w-0">
+                      <div className="truncate text-xs font-extrabold text-[#18181B]">
+                        {selectedFile.name}
+                      </div>
+                      <div className="text-[10px] font-semibold text-[#0F766E]">
+                        {formatBytes(selectedFile.size)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFile(null)}
+                      aria-label="Clear selected file"
+                      className="rounded-full p-1 text-[#57534E] hover:bg-white hover:text-[#18181B] cursor-pointer"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
 
                 <button
                   type="submit"
                   disabled={!selectedFile || isUploading}
-                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full min-h-[40px] inline-flex items-center justify-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   {isUploading ? (
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -358,32 +431,43 @@ export function CmeSlideManagerModal({
                     No matching files found in PRESENTATION SLIDES.
                   </div>
                 ) : (
-                  <div className="max-h-56 overflow-y-auto divide-y divide-[#EFECE6] rounded-xl border border-[#E7E5E4] bg-white">
-                    {filteredDriveFiles.map((file) => (
-                      <div
-                        key={file.id}
-                        className="flex items-center justify-between gap-2 px-3 py-2 hover:bg-[#FAF8F5]"
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-extrabold text-[#18181B]">
-                            {file.name}
-                          </div>
-                          {file.size && (
-                            <div className="text-[10px] font-semibold text-[#78716C]">
-                              {formatBytes(Number(file.size))}
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={isLinking}
-                          onClick={() => void handlePickDriveFile(file)}
-                          className="shrink-0 rounded-full bg-[#0F766E] px-2.5 py-1 text-[10.5px] font-extrabold text-white hover:bg-[#115E59] cursor-pointer disabled:opacity-50"
+                  <div className="max-h-60 overflow-y-auto divide-y divide-[#EFECE6] rounded-xl border border-[#E7E5E4] bg-white">
+                    {filteredDriveFiles.map((file) => {
+                      const typeLabel = formatDriveFileBadge(file.mimeType, file.name);
+                      const modDate = formatShortDriveDate(file.modifiedTime);
+                      return (
+                        <div
+                          key={file.id}
+                          className="flex items-center justify-between gap-2.5 px-3 py-2.5 hover:bg-[#FAF8F5]"
                         >
-                          Select
-                        </button>
-                      </div>
-                    ))}
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="shrink-0 rounded-md border border-[#E7E5E4] bg-[#FAF8F5] px-1.5 py-0.5 text-[9px] font-extrabold text-[#57534E]">
+                                {typeLabel}
+                              </span>
+                              <span className="truncate text-xs font-extrabold text-[#18181B]">
+                                {file.name}
+                              </span>
+                            </div>
+                            {(file.size || modDate) && (
+                              <div className="mt-0.5 text-[10px] font-semibold text-[#78716C]">
+                                {[file.size ? formatBytes(Number(file.size)) : '', modDate]
+                                  .filter(Boolean)
+                                  .join(' · ')}
+                              </div>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={isLinking}
+                            onClick={() => void handlePickDriveFile(file)}
+                            className="shrink-0 min-h-[36px] rounded-full bg-[#0F766E] px-3 py-1.5 text-[10.5px] font-extrabold text-white hover:bg-[#115E59] cursor-pointer disabled:opacity-50"
+                          >
+                            Select
+                          </button>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -531,7 +615,7 @@ export function CmeSlidePreviewModal({ session, onClose }: CmeSlidePreviewModalP
                 type="button"
                 onClick={() => void handleDownload()}
                 disabled={isDownloading}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5] cursor-pointer disabled:opacity-50"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5] cursor-pointer disabled:opacity-50"
               >
                 {isDownloading ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin text-[#0F766E]" />
@@ -545,7 +629,7 @@ export function CmeSlidePreviewModal({ session, onClose }: CmeSlidePreviewModalP
               href={session.slideUrl}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5]"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-2 text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5]"
             >
               <ExternalLink className="h-3.5 w-3.5 text-[#0F766E]" />
               <span>Open in Drive</span>
@@ -554,7 +638,7 @@ export function CmeSlidePreviewModal({ session, onClose }: CmeSlidePreviewModalP
           <button
             type="button"
             onClick={onClose}
-            className="rounded-full bg-[#18181B] px-4 py-1.5 text-xs font-extrabold text-white hover:bg-stone-800 cursor-pointer"
+            className="rounded-full bg-[#18181B] px-4 py-2 text-xs font-extrabold text-white hover:bg-stone-800 cursor-pointer"
           >
             Close
           </button>
@@ -562,31 +646,31 @@ export function CmeSlidePreviewModal({ session, onClose }: CmeSlidePreviewModalP
       }
     >
       {isLoading ? (
-        <div className="flex h-[55vh] flex-col items-center justify-center gap-2 text-[#57534E]">
+        <div className="flex h-[55dvh] flex-col items-center justify-center gap-2 text-[#57534E]">
           <Loader2 className="h-6 w-6 animate-spin text-[#0F766E]" />
           <span className="text-xs font-bold">Loading slide preview from Google Drive...</span>
         </div>
       ) : blobUrl ? (
         isImage ? (
-          <div className="flex max-h-[65vh] items-center justify-center overflow-auto rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5] p-2">
+          <div className="flex max-h-[70dvh] items-center justify-center overflow-auto rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5] p-2">
             <img
               src={blobUrl}
               alt={session.slideFileName || 'CME Slides'}
-              className="max-h-[62vh] w-auto rounded-xl object-contain"
+              className="max-h-[67dvh] w-auto rounded-xl object-contain"
             />
           </div>
         ) : (
           <iframe
             title={session.slideFileName || 'CME Slides'}
             src={blobUrl}
-            className="h-[65vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
+            className="h-[70dvh] sm:h-[68vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
           />
         )
       ) : driveEmbedUrl ? (
         <iframe
           title={session.slideFileName || 'CME Slides'}
           src={driveEmbedUrl}
-          className="h-[65vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
+          className="h-[70dvh] sm:h-[68vh] w-full rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]"
         />
       ) : (
         <div className="flex h-48 flex-col items-center justify-center gap-3 rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5] p-6 text-center">
@@ -613,6 +697,7 @@ export interface CmeSessionFormModalProps {
   isOpen: boolean;
   defaultYear: number;
   editingSession: CmeSessionRecord | null;
+  initialRealDate?: string | null;
   staffOptions: CmeStaffOption[];
   isSaving: boolean;
   isDeleting: boolean;
@@ -636,6 +721,7 @@ export function CmeSessionFormModal({
   isOpen,
   defaultYear,
   editingSession,
+  initialRealDate = null,
   staffOptions,
   isSaving,
   isDeleting,
@@ -653,16 +739,18 @@ export function CmeSessionFormModal({
   const [proposedMonth, setProposedMonth] = useState<string>(() =>
     editingSession?.proposedMonth != null ? String(editingSession.proposedMonth) : '',
   );
-  const [realDate, setRealDate] = useState(() => editingSession?.realDate || '');
+  const [realDate, setRealDate] = useState(() => editingSession?.realDate || initialRealDate || '');
   const [selectedStaffId, setSelectedStaffId] = useState<string>(() =>
     editingSession?.staffId != null ? String(editingSession.staffId) : 'custom',
   );
   const [presenterName, setPresenterName] = useState(() => editingSession?.presenterName || '');
   const [cmeTitle, setCmeTitle] = useState(() => editingSession?.cmeTitle || '');
-  const [status, setStatus] = useState<CmeSessionStatus>(
-    () => editingSession?.status || 'scheduled',
-  );
+  const [status, setStatus] = useState<CmeSessionStatus>(() => {
+    if (initialRealDate && !editingSession?.realDate) return 'completed';
+    return editingSession?.status || 'scheduled';
+  });
   const [notes, setNotes] = useState(() => editingSession?.notes || '');
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
 
   if (!isOpen) return null;
 
@@ -745,165 +833,245 @@ export function CmeSessionFormModal({
       maxWidth="md"
     >
       <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5">
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-              Proposed Date
-            </label>
-            <input
-              type="date"
-              value={presentationDate}
-              onChange={(e) => handleProposedDateChange(e.target.value)}
-              className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-            />
+        <div className="rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]/70 p-3.5 space-y-3">
+          <div className="text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#0F766E]">
+            Schedule & Actual Presentation Date
           </div>
 
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label
+                htmlFor="cme-proposed-date"
+                className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
+              >
+                Proposed Date
+              </label>
+              <input
+                id="cme-proposed-date"
+                type="date"
+                value={presentationDate}
+                onChange={(e) => handleProposedDateChange(e.target.value)}
+                className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="cme-proposed-month"
+                className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
+              >
+                Proposed Month
+              </label>
+              <select
+                id="cme-proposed-month"
+                value={proposedMonth}
+                disabled={Boolean(presentationDate)}
+                onChange={(e) => setProposedMonth(e.target.value)}
+                className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E] disabled:opacity-60"
+              >
+                <option value="">Month TBD</option>
+                {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
+                  <option key={m} value={String(m)}>
+                    {formatMonthLong(m)}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <label
+                  htmlFor="cme-real-date"
+                  className="text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E]"
+                >
+                  Real Date (Actual Presented)
+                </label>
+                <button
+                  type="button"
+                  onClick={() => handleRealDateChange(getTodayMalaysiaIso())}
+                  className="inline-flex items-center gap-1 rounded-full bg-[#ECFDF5] border border-[#A7F3D0] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46] hover:bg-[#D1FAE5] cursor-pointer"
+                >
+                  <CalendarCheck className="h-2.5 w-2.5" />
+                  <span>Today</span>
+                </button>
+              </div>
+              <input
+                id="cme-real-date"
+                type="date"
+                value={realDate}
+                onChange={(e) => handleRealDateChange(e.target.value)}
+                className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="cme-schedule-year"
+                className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
+              >
+                Schedule Year
+              </label>
+              <input
+                id="cme-schedule-year"
+                type="number"
+                min={2020}
+                max={2050}
+                required
+                value={scheduleYear}
+                onChange={(e) => setScheduleYear(Number(e.target.value))}
+                className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E]"
+              />
+            </div>
+          </div>
+
+          <p className="text-[10.5px] font-medium text-[#78716C]">
+            Leave Real Date blank while pending — missed proposed dates stay Upcoming and carry
+            forward to next year until presented.
+          </p>
+
           <div>
-            <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-              Proposed Month
+            <label
+              htmlFor="cme-status"
+              className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
+            >
+              Status
             </label>
             <select
-              value={proposedMonth}
-              disabled={Boolean(presentationDate)}
-              onChange={(e) => setProposedMonth(e.target.value)}
-              className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E] disabled:opacity-60"
+              id="cme-status"
+              value={status}
+              onChange={(e) => setStatus(e.target.value as CmeSessionStatus)}
+              className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E]"
             >
-              <option value="">Month TBD</option>
-              {Array.from({ length: 12 }, (_, idx) => idx + 1).map((m) => (
-                <option key={m} value={String(m)}>
-                  {formatMonthLong(m)}
-                </option>
-              ))}
+              <option value="scheduled">Upcoming / Scheduled</option>
+              <option value="completed">Presented / Completed</option>
+              <option value="postponed">Postponed</option>
+              <option value="cancelled">Cancelled</option>
             </select>
           </div>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div>
-            <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-              Real Date (Actual Presented)
-            </label>
-            <input
-              type="date"
-              value={realDate}
-              onChange={(e) => handleRealDateChange(e.target.value)}
-              className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-            />
+        <div className="rounded-2xl border border-[#E7E5E4] bg-[#FAF8F5]/70 p-3.5 space-y-3">
+          <div className="text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#0F766E]">
+            Presenter & Topic Details
           </div>
 
           <div>
-            <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-              Schedule Year
-            </label>
-            <input
-              type="number"
-              min={2020}
-              max={2050}
-              required
-              value={scheduleYear}
-              onChange={(e) => setScheduleYear(Number(e.target.value))}
-              className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-            />
-          </div>
-        </div>
-
-        <p className="text-[10.5px] font-medium text-[#78716C] -mt-1.5">
-          Leave Real Date blank while pending — missed proposed dates stay Upcoming and carry
-          forward to next year until presented.
-        </p>
-
-        <div>
-          <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-            Status
-          </label>
-          <select
-            value={status}
-            onChange={(e) => setStatus(e.target.value as CmeSessionStatus)}
-            className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-          >
-            <option value="scheduled">Upcoming / Scheduled</option>
-            <option value="completed">Presented / Completed</option>
-            <option value="postponed">Postponed</option>
-            <option value="cancelled">Cancelled</option>
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-            Staff Presenter (Optional)
-          </label>
-          <select
-            value={selectedStaffId}
-            onChange={(e) => handleStaffSelect(e.target.value)}
-            className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-          >
-            <option value="custom">Custom / Guest Speaker</option>
-            {staffOptions.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name} ({s.staffCode || s.rosterName})
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-            Presenter Name
-          </label>
-          <input
-            type="text"
-            required
-            maxLength={150}
-            value={presenterName}
-            onChange={(e) => setPresenterName(e.target.value)}
-            placeholder="e.g. Dr. Muhammad Adi Putera"
-            className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-            CME Title / Topic
-          </label>
-          <input
-            type="text"
-            maxLength={300}
-            value={cmeTitle}
-            onChange={(e) => setCmeTitle(e.target.value)}
-            placeholder="e.g. Acute Stroke Thrombolysis Updates"
-            className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-          />
-        </div>
-
-        <div>
-          <label className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1">
-            Notes / Venue
-          </label>
-          <textarea
-            rows={2}
-            maxLength={1000}
-            value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Optional venue, time, or remarks..."
-            className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-medium text-[#18181B] outline-none focus:bg-white focus:border-[#0F766E]"
-          />
-        </div>
-
-        <div className="flex items-center justify-between gap-2 pt-2">
-          {editingSession ? (
-            <button
-              type="button"
-              onClick={() => void handleDelete()}
-              disabled={isDeleting || isSaving}
-              className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-extrabold text-rose-700 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+            <label
+              htmlFor="cme-staff-select"
+              className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
             >
-              {isDeleting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
+              Staff Presenter (Optional)
+            </label>
+            <select
+              id="cme-staff-select"
+              value={selectedStaffId}
+              onChange={(e) => handleStaffSelect(e.target.value)}
+              className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E]"
+            >
+              <option value="custom">Custom / Guest Speaker</option>
+              {staffOptions.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name} ({s.staffCode || s.rosterName})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label
+              htmlFor="cme-presenter-name"
+              className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
+            >
+              Presenter Name
+            </label>
+            <input
+              id="cme-presenter-name"
+              type="text"
+              required
+              maxLength={150}
+              value={presenterName}
+              onChange={(e) => setPresenterName(e.target.value)}
+              placeholder="e.g. Dr. Muhammad Adi Putera"
+              className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="cme-title-input"
+              className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
+            >
+              CME Title / Topic
+            </label>
+            <input
+              id="cme-title-input"
+              type="text"
+              maxLength={300}
+              value={cmeTitle}
+              onChange={(e) => setCmeTitle(e.target.value)}
+              placeholder="e.g. Acute Stroke Thrombolysis Updates"
+              className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-semibold text-[#18181B] outline-none focus:border-[#0F766E]"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="cme-notes-input"
+              className="block text-[11px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
+            >
+              Notes / Venue
+            </label>
+            <textarea
+              id="cme-notes-input"
+              rows={2}
+              maxLength={1000}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              placeholder="Optional venue, time, or remarks..."
+              className="w-full rounded-xl border border-[#E7E5E4] bg-white px-3 py-2.5 text-xs font-medium text-[#18181B] outline-none focus:border-[#0F766E]"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          {editingSession ? (
+            confirmingDelete ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleDelete()}
+                  disabled={isDeleting || isSaving}
+                  className="inline-flex min-h-[40px] items-center gap-1 rounded-full bg-rose-600 px-3.5 py-2 text-xs font-extrabold text-white hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                >
+                  {isDeleting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>Confirm Delete</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingDelete(false)}
+                  disabled={isDeleting}
+                  className="min-h-[40px] rounded-full border border-[#E7E5E4] bg-white px-3 py-2 text-xs font-extrabold text-[#57534E] cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmingDelete(true)}
+                disabled={isDeleting || isSaving}
+                className="inline-flex min-h-[40px] items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-extrabold text-rose-700 hover:bg-rose-100 cursor-pointer disabled:opacity-50"
+              >
                 <Trash2 className="h-3.5 w-3.5" />
-              )}
-              <span>Delete</span>
-            </button>
+                <span>Delete</span>
+              </button>
+            )
           ) : (
             <span />
           )}
@@ -912,14 +1080,14 @@ export function CmeSessionFormModal({
             <button
               type="button"
               onClick={onClose}
-              className="rounded-full border border-[#E7E5E4] bg-white px-4 py-1.5 text-xs font-extrabold text-[#57534E] hover:text-[#18181B] cursor-pointer"
+              className="min-h-[40px] rounded-full border border-[#E7E5E4] bg-white px-4 py-2 text-xs font-extrabold text-[#57534E] hover:text-[#18181B] cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="submit"
-              disabled={isSaving || !presentationDate || !presenterName.trim()}
-              className="inline-flex items-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-1.5 text-xs font-extrabold text-white hover:bg-[#115E59] cursor-pointer disabled:opacity-50"
+              disabled={isSaving || !presenterName.trim()}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full bg-[#0F766E] px-4 py-2 text-xs font-extrabold text-white hover:bg-[#115E59] cursor-pointer disabled:opacity-50"
             >
               {isSaving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
               <span>{editingSession ? 'Save Changes' : 'Add Session'}</span>

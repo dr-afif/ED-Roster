@@ -184,7 +184,7 @@ describe('CmeRecordsSection', () => {
     // Missed proposed date without realDate stays visible under Upcoming filter
     expect(screen.getAllByText('Missed Proposed Date').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Upcoming/i }));
-    expect(screen.getByText('Showing 1 of 2')).toBeInTheDocument();
+    expect(screen.getAllByText('Showing 1 of 2').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Airway Pitfalls').length).toBeGreaterThan(0);
     expect(
       screen.queryByLabelText(/CME title for Dr. Siti on 2026-06-15/i),
@@ -192,7 +192,7 @@ describe('CmeRecordsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: /Upcoming/i }));
 
     // Can preview Dr. Siti's slides
-    const previewBtn = screen.getAllByRole('button', { name: /^Preview$/i })[0];
+    const previewBtn = screen.getAllByRole('button', { name: /^Preview/i })[0];
     expect(previewBtn).toBeDefined();
     if (!previewBtn) return;
     fireEvent.click(previewBtn);
@@ -200,5 +200,59 @@ describe('CmeRecordsSection', () => {
     expect(
       screen.getByRole('dialog', { name: '2026-06-15_Dr_Siti_Stroke.pdf' }),
     ).toBeInTheDocument();
+  });
+
+  it('supports Overdue filter chip, Mark Presented quick action, and unsaved title batch bar', async () => {
+    render(<CmeRecordsSection />);
+
+    // Both Presented CME (top) and Not Yet Presented (bottom) sections render in order
+    const [firstPresented] = screen.getAllByText(/Presented CME ·/i);
+    const [firstPending] = screen.getAllByText(/Not Yet Presented ·/i);
+    expect(firstPresented).toBeDefined();
+    expect(firstPending).toBeDefined();
+    if (firstPresented && firstPending) {
+      expect(
+        firstPresented.compareDocumentPosition(firstPending) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+
+    // Overdue chip filters to missed proposed date session (Dr. Azrul)
+    const overdueBtn = screen.getByRole('button', { name: /Overdue \(1\)/i });
+    fireEvent.click(overdueBtn);
+    expect(screen.getAllByText('Showing 1 of 2').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Airway Pitfalls').length).toBeGreaterThan(0);
+
+    // Clear filters brings back both sessions
+    fireEvent.click(screen.getByRole('button', { name: /Clear filters/i }));
+    expect(screen.getAllByText(/Showing 2 of 2/i).length).toBeGreaterThan(0);
+
+    // Editing inline title displays unsaved edits banner and saves cleanly
+    const titleInput = screen.getByLabelText(/CME title for Dr. Azrul on 2026-04-02/i);
+    fireEvent.change(titleInput, { target: { value: 'Airway Pitfalls Updated' } });
+    expect(screen.getByText(/1 unsaved CME title edit/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Save All/i }));
+    await waitFor(() => {
+      expect(mockUpdateMutateAsync).toHaveBeenCalledWith({
+        id: 2,
+        cmeTitle: 'Airway Pitfalls Updated',
+      });
+    });
+
+    // Mark Presented opens Edit CME Session modal pre-filled with today's Real Date & completed status
+    const markPresentedBtns = screen.getAllByRole('button', { name: /Mark Presented/i });
+    expect(markPresentedBtns.length).toBeGreaterThan(0);
+    const firstMarkBtn = markPresentedBtns[0];
+    if (!firstMarkBtn) return;
+    fireEvent.click(firstMarkBtn);
+
+    const dialog = screen.getByRole('dialog', { name: /Edit CME Session/i });
+    expect(dialog).toBeInTheDocument();
+    const realDateInput = screen.getByLabelText(
+      /Real Date \(Actual Presented\)/i,
+    ) as HTMLInputElement;
+    expect(realDateInput.value).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    const statusSelect = screen.getByLabelText(/^Status$/i) as HTMLSelectElement;
+    expect(statusSelect.value).toBe('completed');
   });
 });

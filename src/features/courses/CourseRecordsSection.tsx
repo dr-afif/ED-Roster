@@ -129,6 +129,39 @@ function triggerCsvDownload(csvContent: string, filename: string) {
   URL.revokeObjectURL(url);
 }
 
+function getInitials(name: string): string {
+  const cleaned = name
+    .replace(/\bdr\.?\b/gi, '')
+    .replace(/\b(bin|binti|bt|a\/l|a\/p)\b/gi, '')
+    .trim();
+  const parts = cleaned.split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'MO';
+  if (parts.length === 1) return (parts[0] ?? 'MO').slice(0, 2).toUpperCase();
+  return `${(parts[0]?.[0] ?? '').toUpperCase()}${(parts[1]?.[0] ?? '').toUpperCase()}`;
+}
+
+function getRowAccentClass(dirty: boolean, isLogged: boolean): string {
+  if (dirty) return 'border-l-[3px] border-l-[#0F766E]';
+  if (isLogged) return 'border-l-[3px] border-l-[#059669]';
+  return 'border-l-[3px] border-l-[#D97706]';
+}
+
+function renderMonthDivider(label: string, sessionCount: number, totalDays: number) {
+  return (
+    <div className="flex items-center justify-center gap-3">
+      <span className="h-px flex-1 bg-[#E2DDD5]" />
+      <span className="inline-flex items-center gap-1.5 rounded-full border border-[#99F6E4] bg-white px-3.5 py-1 text-[11px] font-extrabold uppercase tracking-[0.08em] text-[#0F766E] shadow-2xs">
+        <Calendar className="h-3.5 w-3.5" />
+        <span>{label}</span>
+        <span className="font-bold opacity-75 tabular-nums">
+          · {sessionCount} {sessionCount === 1 ? 'entry' : 'entries'} · {totalDays}d
+        </span>
+      </span>
+      <span className="h-px flex-1 bg-[#E2DDD5]" />
+    </div>
+  );
+}
+
 export function CourseRecordsSection() {
   const { user } = useAuthBoundary();
   const showToast = useToast();
@@ -455,6 +488,9 @@ export function CourseRecordsSection() {
     showToast('Course log CSV downloaded ✓');
   };
 
+  const hasActiveFilters =
+    statusFilter !== 'all' || selectedStaffFilter !== 'all' || searchQuery.trim() !== '';
+
   const handleClearFilters = () => {
     setSearchQuery('');
     setStatusFilter('all');
@@ -494,96 +530,108 @@ export function CourseRecordsSection() {
   }
 
   return (
-    <div className="space-y-4 min-w-0">
-      {/* Compact Warm Editorial Pill Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-[20px] border border-[#E7E5E4] bg-white px-3.5 py-2.5 shadow-[0_2px_10px_rgba(28,25,23,0.03)]">
-        <div className="flex flex-wrap items-center gap-2">
-          {isOwner && (
-            <div className="inline-flex items-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveView('department');
-                  setSelectedStaffFilter('all');
-                }}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-extrabold transition cursor-pointer ${
-                  effectiveView === 'department'
-                    ? 'bg-[#0F766E] text-white shadow-2xs'
-                    : 'text-[#57534E] hover:text-[#18181B]'
-                }`}
-              >
-                <Users className="w-3.5 h-3.5" />
-                <span>Department</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView('personal')}
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-extrabold transition cursor-pointer ${
-                  effectiveView === 'personal'
-                    ? 'bg-[#0F766E] text-white shadow-2xs'
-                    : 'text-[#57534E] hover:text-[#18181B]'
-                }`}
-              >
-                <User className="w-3.5 h-3.5" />
-                <span>Personal</span>
-              </button>
-            </div>
-          )}
+    <div className="space-y-3.5 sm:space-y-4 min-w-0">
+      {/* 2-Row Responsive Toolbar */}
+      <div className="rounded-[22px] border border-[#E7E5E4] bg-white p-3 sm:px-4 sm:py-3 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-2.5">
+        {/* Row 1: Primary Scope & Year Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {isOwner && (
+              <div className="inline-flex items-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveView('department');
+                    setSelectedStaffFilter('all');
+                  }}
+                  className={`min-h-[32px] inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold transition cursor-pointer ${
+                    effectiveView === 'department'
+                      ? 'bg-[#0F766E] text-white shadow-2xs'
+                      : 'text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  <Users className="w-3.5 h-3.5" />
+                  <span>Department</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView('personal')}
+                  className={`min-h-[32px] inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-extrabold transition cursor-pointer ${
+                    effectiveView === 'personal'
+                      ? 'bg-[#0F766E] text-white shadow-2xs'
+                      : 'text-[#57534E] hover:text-[#18181B]'
+                  }`}
+                >
+                  <User className="w-3.5 h-3.5" />
+                  <span>Personal</span>
+                </button>
+              </div>
+            )}
 
-          <select
-            aria-label="Select course year"
-            value={activeYear}
-            onChange={(e) => {
-              setActiveYear(e.target.value);
-              setDraftEdits({});
-              setSplitRunKeys(new Set());
-            }}
-            className="rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11.5px] font-extrabold text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
-          >
-            {availableYears.map((yr) => (
-              <option key={yr} value={yr}>
-                {yr}
-              </option>
-            ))}
-          </select>
+            <select
+              aria-label="Select course year"
+              value={activeYear}
+              onChange={(e) => {
+                setActiveYear(e.target.value);
+                setDraftEdits({});
+                setSplitRunKeys(new Set());
+              }}
+              className="min-h-[36px] rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1.5 text-xs font-extrabold text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
+            >
+              {availableYears.map((yr) => (
+                <option key={yr} value={yr}>
+                  {yr}
+                </option>
+              ))}
+            </select>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
-            className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11.5px] font-extrabold text-[#57534E] hover:text-[#18181B] hover:bg-[#EFECE6] transition cursor-pointer"
-            title="Toggle chronological sort order"
-          >
-            <ArrowUpDown className="w-3.5 h-3.5 text-[#0F766E]" />
-            <span>{sortOrder === 'asc' ? 'Jan → Dec' : 'Latest First'}</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
           {isReadOnlyViewer && (
             <span className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-1 text-[10.5px] font-bold text-[#78716C]">
               View Only
             </span>
           )}
-          {effectiveView === 'department' && (
-            <a
-              href={COURSES_SHARED_DRIVE_FOLDER_URL}
-              target="_blank"
-              rel="noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11.5px] font-extrabold text-[#18181B] hover:bg-[#EFECE6] transition"
+        </div>
+
+        {/* Row 2: Secondary Utility Strip */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[#EFECE6]">
+          <div className="flex flex-wrap items-center gap-1.5">
+            {effectiveView === 'department' && (
+              <a
+                href={COURSES_SHARED_DRIVE_FOLDER_URL}
+                target="_blank"
+                rel="noreferrer"
+                className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11px] font-extrabold text-[#18181B] hover:bg-[#EFECE6] transition"
+              >
+                <FolderOpen className="w-3.5 h-3.5 text-[#0F766E]" />
+                <span className="sm:hidden">Drive</span>
+                <span className="hidden sm:inline">Drive Folder</span>
+              </a>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
+              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11px] font-extrabold text-[#57534E] hover:text-[#18181B] hover:bg-[#EFECE6] transition cursor-pointer"
+              title="Toggle chronological sort order"
             >
-              <FolderOpen className="w-3.5 h-3.5 text-[#0F766E]" />
-              <span>Drive Folder</span>
-            </a>
-          )}
-          <button
-            type="button"
-            onClick={handleExportCsv}
-            disabled={filteredSessions.length === 0}
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#0F766E] px-3.5 py-1.5 text-[11.5px] font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span>Export CSV</span>
-          </button>
+              <ArrowUpDown className="w-3.5 h-3.5 text-[#0F766E]" />
+              <span>{sortOrder === 'asc' ? 'Jan → Dec' : 'Latest First'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              disabled={filteredSessions.length === 0}
+              className="min-h-[32px] inline-flex items-center gap-1.5 rounded-full bg-[#0F766E] px-3 py-1 text-[11px] font-extrabold text-white shadow-xs hover:bg-[#115E59] transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span className="sm:hidden">CSV</span>
+              <span className="hidden sm:inline">Export CSV</span>
+            </button>
+          </div>
         </div>
       </div>
 
@@ -593,89 +641,103 @@ export function CourseRecordsSection() {
           effectiveView === 'department' ? 'grid-cols-2 lg:grid-cols-4' : 'grid-cols-3'
         }`}
       >
-        <div className="rounded-[20px] border border-[#E7E5E4] border-t-[3px] border-t-[#EA580C] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] flex items-center justify-between gap-2">
-          <div className="min-w-0">
+        <button
+          type="button"
+          onClick={() => setStatusFilter('all')}
+          className={`text-left rounded-[20px] border border-t-[3px] border-t-[#EA580C] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-1.5 transition cursor-pointer ${
+            statusFilter === 'all' ? 'border-[#EA580C]/50' : 'border-[#E7E5E4]'
+          }`}
+        >
+          <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.04em] text-[#57534E]">
               {effectiveView === 'department' ? 'Course Days' : 'Courses'}
             </p>
-            <p className="mt-0.5 text-[10.5px] font-semibold text-[#78716C] tabular-nums">
-              {kpiStats.totalSessions} {kpiStats.totalSessions === 1 ? 'session' : 'sessions'}
-            </p>
+            <span className="shrink-0 rounded-full border border-[#FDBA74] bg-[#FFEDD5] px-2.5 py-0.5 text-sm sm:text-base font-black text-[#9A3412] tabular-nums">
+              {effectiveView === 'department' ? `${kpiStats.totalDays}d` : kpiStats.totalSessions}
+            </span>
           </div>
-          <span className="shrink-0 rounded-full border border-[#FDBA74] bg-[#FFEDD5] px-3 py-1 text-base sm:text-lg font-black text-[#9A3412] tabular-nums">
-            {effectiveView === 'department' ? `${kpiStats.totalDays}d` : kpiStats.totalSessions}
-          </span>
-        </div>
+          <p className="text-[10.5px] font-semibold text-[#78716C] tabular-nums truncate">
+            {kpiStats.totalSessions} {kpiStats.totalSessions === 1 ? 'session' : 'sessions'}
+          </p>
+        </button>
 
         {effectiveView === 'department' && (
-          <div className="rounded-[20px] border border-[#E7E5E4] border-t-[3px] border-t-[#0F766E] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] flex items-center justify-between gap-2">
-            <div className="min-w-0">
+          <div className="rounded-[20px] border border-[#E7E5E4] border-t-[3px] border-t-[#0F766E] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-1.5">
+            <div className="flex items-center justify-between gap-2">
               <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.04em] text-[#57534E]">
                 MOs Attended
               </p>
-              <p className="mt-0.5 text-[10.5px] font-semibold text-[#78716C] tabular-nums">
-                of {activeMoStaffList.length} active MOs
-              </p>
+              <span className="shrink-0 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-0.5 text-sm sm:text-base font-black text-[#0F766E] tabular-nums">
+                {mosWithCoursesCount}
+              </span>
             </div>
-            <span className="shrink-0 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 py-1 text-base sm:text-lg font-black text-[#0F766E] tabular-nums">
-              {mosWithCoursesCount}
-            </span>
+            <p className="text-[10.5px] font-semibold text-[#78716C] tabular-nums truncate">
+              of {activeMoStaffList.length} active MOs
+            </p>
           </div>
         )}
 
         <button
           type="button"
           onClick={() => setStatusFilter((prev) => (prev === 'logged' ? 'all' : 'logged'))}
-          className={`text-left rounded-[20px] border border-t-[3px] border-t-[#047857] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] flex items-center justify-between gap-2 transition cursor-pointer ${
+          className={`text-left rounded-[20px] border border-t-[3px] border-t-[#047857] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-1.5 transition cursor-pointer ${
             statusFilter === 'logged'
               ? 'border-[#047857] ring-2 ring-[#A7F3D0]'
               : 'border-[#E7E5E4] hover:border-[#047857]/60'
           }`}
           title="Click to filter logged courses"
         >
-          <div className="min-w-0">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.04em] text-[#57534E]">
               Details Logged
             </p>
-            <p className="mt-0.5 text-[10.5px] font-semibold text-[#78716C] tabular-nums">
+            <span className="shrink-0 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-sm sm:text-base font-black text-[#065F46] tabular-nums">
+              {kpiStats.loggedCount}
+            </span>
+          </div>
+          <div className="space-y-1">
+            <p className="text-[10.5px] font-semibold text-[#78716C] tabular-nums truncate">
               {statusFilter === 'logged'
                 ? 'Filter active'
                 : `${kpiStats.completionPct}% · Tap to filter`}
             </p>
+            <div className="h-1 w-full rounded-full bg-[#EFECE6] overflow-hidden">
+              <div
+                className="h-full rounded-full bg-[#059669] transition-all"
+                style={{ width: `${kpiStats.completionPct}%` }}
+              />
+            </div>
           </div>
-          <span className="shrink-0 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-base sm:text-lg font-black text-[#065F46] tabular-nums">
-            {kpiStats.loggedCount}
-          </span>
         </button>
 
         <button
           type="button"
           onClick={() => setStatusFilter((prev) => (prev === 'pending' ? 'all' : 'pending'))}
-          className={`text-left rounded-[20px] border border-t-[3px] border-t-[#D97706] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] flex items-center justify-between gap-2 transition cursor-pointer ${
+          className={`text-left rounded-[20px] border border-t-[3px] border-t-[#D97706] bg-white px-3.5 py-3 sm:p-4 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-1.5 transition cursor-pointer ${
             statusFilter === 'pending'
               ? 'border-[#D97706] ring-2 ring-[#FDE68A]'
               : 'border-[#E7E5E4] hover:border-[#D97706]/60'
           }`}
           title="Click to filter courses needing details"
         >
-          <div className="min-w-0">
+          <div className="flex items-center justify-between gap-2">
             <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-[0.04em] text-[#57534E]">
               Needs Details
             </p>
-            <p className="mt-0.5 text-[10.5px] font-semibold text-[#78716C]">
-              {statusFilter === 'pending' ? 'Filter active' : 'Tap to filter'}
-            </p>
+            <span className="shrink-0 rounded-full border border-[#FDE68A] bg-[#FEF3C7] px-2.5 py-0.5 text-sm sm:text-base font-black text-[#92400E] tabular-nums">
+              {kpiStats.pendingCount}
+            </span>
           </div>
-          <span className="shrink-0 rounded-full border border-[#FDE68A] bg-[#FEF3C7] px-3 py-1 text-base sm:text-lg font-black text-[#92400E] tabular-nums">
-            {kpiStats.pendingCount}
-          </span>
+          <p className="text-[10.5px] font-semibold text-[#78716C] truncate">
+            {statusFilter === 'pending' ? 'Filter active' : 'Tap to filter'}
+          </p>
         </button>
       </div>
 
       {/* Filter Bar & MO Summary Strip */}
       {allSessions.length > 0 && (
-        <div className="rounded-[22px] border border-[#E7E5E4] bg-white p-3 sm:p-3.5 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-3">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="rounded-[22px] border border-[#E7E5E4] bg-white p-3 sm:p-3.5 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-2.5">
+          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
             <div className="relative flex-1 min-w-0">
               <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[#78716C]" />
               <input
@@ -687,8 +749,18 @@ export function CourseRecordsSection() {
                     ? 'Search MO, course title, venue, or month...'
                     : 'Search course title, comments, or month...'
                 }
-                className="w-full rounded-full border border-[#E7E5E4] bg-[#FAF8F5] pl-8.5 pr-3 py-1.5 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
+                className="w-full min-h-[38px] rounded-full border border-[#E7E5E4] bg-[#FAF8F5] pl-8.5 pr-8 py-1.5 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="Clear search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-[#78716C] hover:text-[#18181B] cursor-pointer"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -697,7 +769,7 @@ export function CourseRecordsSection() {
                   key={status}
                   type="button"
                   onClick={() => setStatusFilter(status)}
-                  className={`rounded-full px-3 py-1 text-[11px] font-extrabold capitalize transition cursor-pointer ${
+                  className={`min-h-[34px] rounded-full px-3 py-1 text-[11px] font-extrabold capitalize transition cursor-pointer ${
                     statusFilter === status
                       ? 'bg-[#18181B] text-white'
                       : 'border border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] hover:text-[#18181B]'
@@ -716,7 +788,7 @@ export function CourseRecordsSection() {
                       e.target.value === 'all' ? 'all' : Number(e.target.value),
                     )
                   }
-                  className="rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11px] font-extrabold text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
+                  className="min-h-[34px] max-w-full rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11px] font-extrabold text-[#18181B] outline-none focus:border-[#0F766E] cursor-pointer"
                 >
                   <option value="all">
                     All MOs ({moSummaries.filter((m) => m.totalDays > 0).length})
@@ -739,7 +811,7 @@ export function CourseRecordsSection() {
               <button
                 type="button"
                 onClick={() => setSelectedStaffFilter('all')}
-                className={`shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                className={`shrink-0 min-h-[30px] rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
                   selectedStaffFilter === 'all'
                     ? 'bg-[#0F766E] text-white'
                     : 'border border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] hover:bg-[#EFECE6]'
@@ -758,7 +830,7 @@ export function CourseRecordsSection() {
                       onClick={() =>
                         setSelectedStaffFilter((prev) => (prev === mo.staffId ? 'all' : mo.staffId))
                       }
-                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                      className={`shrink-0 min-h-[30px] inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
                         isSelected
                           ? 'bg-[#0F766E] text-white shadow-2xs'
                           : 'border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:border-[#0F766E]/50'
@@ -777,6 +849,26 @@ export function CourseRecordsSection() {
                 })}
             </div>
           )}
+
+          {/* Results Summary & Quick Reset */}
+          <div className="flex items-center justify-between gap-2 pt-2 border-t border-[#EFECE6] text-[11px]">
+            <span className="font-bold text-[#57534E] tabular-nums">
+              Showing {filteredSessions.length} of {allSessions.length}
+              {!hasActiveFilters
+                ? ` · ${kpiStats.loggedCount} logged, ${kpiStats.pendingCount} pending`
+                : ''}
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={handleClearFilters}
+                className="inline-flex items-center gap-1 rounded-full bg-[#EFECE6] px-2.5 py-0.5 font-extrabold text-[#18181B] hover:bg-[#E7E5E4] cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+                <span>Clear filters</span>
+              </button>
+            )}
+          </div>
         </div>
       )}
 
@@ -845,8 +937,8 @@ export function CourseRecordsSection() {
         </div>
       ) : (
         <>
-          {/* Desktop Table View (md+) */}
-          <div className="hidden md:block rounded-[24px] border border-[#E7E5E4] bg-white shadow-[0_2px_10px_rgba(28,25,23,0.03)] overflow-hidden">
+          {/* Desktop Table View (lg+) */}
+          <div className="hidden lg:block rounded-[24px] border border-[#E7E5E4] bg-white shadow-[0_2px_10px_rgba(28,25,23,0.03)] overflow-hidden">
             <div className="px-4 py-3 border-b border-[#EFECE6] bg-[#FAF8F5] flex items-center justify-between gap-2">
               <h3 className="text-[11.5px] font-extrabold text-[#18181B] uppercase tracking-[0.05em] flex items-center gap-2">
                 <GraduationCap className="w-4 h-4 text-[#EA580C]" />
@@ -878,22 +970,18 @@ export function CourseRecordsSection() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#EFECE6]">
-                  {groupedByMonth.map((group) => (
+                  {groupedByMonth.map((group, groupIdx) => (
                     <Fragment key={group.monthKey}>
-                      <tr className="bg-[#FAF8F5]/75">
+                      <tr className={groupIdx > 0 ? 'border-t-[10px] border-t-[#F4F1EA]' : ''}>
                         <td
                           colSpan={effectiveView === 'department' ? 7 : 6}
-                          className="py-1.5 px-4 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#0F766E] border-y border-[#EFECE6]"
+                          className="bg-[#FAF8F5]/90 px-4 py-3 border-y border-[#E7E5E4]"
                         >
-                          <div className="flex items-center justify-between">
-                            <span className="inline-flex items-center gap-1.5">
-                              <Calendar className="h-3 w-3" />
-                              {group.label}
-                            </span>
-                            <span className="text-[#78716C] tabular-nums">
-                              {group.rows.reduce((sum, r) => sum + r.dayCount, 0)}d
-                            </span>
-                          </div>
+                          {renderMonthDivider(
+                            group.label,
+                            group.rows.length,
+                            group.rows.reduce((sum, r) => sum + r.dayCount, 0),
+                          )}
                         </td>
                       </tr>
 
@@ -903,11 +991,12 @@ export function CourseRecordsSection() {
                         const dirty = isRowDirty(session);
                         const isSaving = Boolean(savingRowIds[session.id]);
                         const isLogged = session.courseTitle.trim().length > 0;
+                        const accentClass = getRowAccentClass(dirty, isLogged);
 
                         return (
                           <tr
                             key={session.id}
-                            className={`transition ${
+                            className={`transition ${accentClass} ${
                               dirty ? 'bg-[#F0FDFA]/50' : 'hover:bg-[#FAF8F5]/60'
                             }`}
                           >
@@ -953,14 +1042,21 @@ export function CourseRecordsSection() {
                             {/* Medical Officer */}
                             {effectiveView === 'department' && (
                               <td className="py-2.5 px-3 align-top">
-                                <div className="text-xs font-extrabold text-[#18181B]">
-                                  {session.rosterName}
-                                </div>
-                                {session.staffCode && (
-                                  <div className="text-[10px] font-semibold text-[#78716C]">
-                                    {session.staffCode}
+                                <div className="flex items-start gap-2">
+                                  <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EFECE6] text-[10px] font-extrabold text-[#57534E]">
+                                    {getInitials(session.rosterName)}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-extrabold text-[#18181B] leading-snug">
+                                      {session.rosterName}
+                                    </div>
+                                    {session.staffCode && (
+                                      <div className="text-[10px] font-semibold text-[#78716C]">
+                                        {session.staffCode}
+                                      </div>
+                                    )}
                                   </div>
-                                )}
+                                </div>
                               </td>
                             )}
 
@@ -979,13 +1075,19 @@ export function CourseRecordsSection() {
                                     if (e.key === 'Enter' && dirty && !isSaving) {
                                       e.preventDefault();
                                       void handleSaveRow(session);
+                                    } else if (e.key === 'Escape' && dirty) {
+                                      handleResetRow(session.id);
                                     }
                                   }}
                                   placeholder="e.g. ATLS Provider Course, POCUS Workshop..."
-                                  className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none transition focus:bg-white focus:border-[#0F766E]"
+                                  className={`w-full rounded-xl px-2.5 py-1.5 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none transition ${
+                                    values.courseTitle.trim()
+                                      ? 'border border-transparent bg-transparent hover:border-[#E7E5E4] hover:bg-[#FAF8F5] focus:border-[#0F766E] focus:bg-white'
+                                      : 'border border-dashed border-[#D6D3D1] bg-[#FAF8F5] focus:border-solid focus:border-[#0F766E] focus:bg-white'
+                                  }`}
                                 />
                               ) : (
-                                <div className="text-xs font-semibold text-[#18181B]">
+                                <div className="text-xs font-semibold text-[#18181B] py-1">
                                   {session.courseTitle || (
                                     <span className="text-[#A8A29E] italic">Not specified</span>
                                   )}
@@ -1124,10 +1226,16 @@ export function CourseRecordsSection() {
                                     ) {
                                       e.preventDefault();
                                       void handleSaveRow(session);
+                                    } else if (e.key === 'Escape' && dirty) {
+                                      handleResetRow(session.id);
                                     }
                                   }}
                                   placeholder="Venue, organiser, role (participant / speaker)..."
-                                  className="w-full min-h-[32px] resize-y rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-1.5 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] outline-none transition focus:bg-white focus:border-[#0F766E]"
+                                  className={`w-full min-h-[32px] resize-y rounded-xl px-2.5 py-1.5 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] outline-none transition ${
+                                    values.comments.trim()
+                                      ? 'border border-transparent bg-transparent hover:border-[#E7E5E4] hover:bg-[#FAF8F5] focus:border-[#0F766E] focus:bg-white'
+                                      : 'border border-dashed border-[#D6D3D1] bg-[#FAF8F5] focus:border-solid focus:border-[#0F766E] focus:bg-white'
+                                  }`}
                                 />
                               ) : (
                                 <div className="text-xs font-medium text-[#57534E] whitespace-pre-wrap">
@@ -1224,289 +1332,302 @@ export function CourseRecordsSection() {
             </div>
           </div>
 
-          {/* Mobile Stacked Cards View (< md) */}
-          <div className="md:hidden space-y-3">
+          {/* Mobile & Tablet Stacked Cards View (< lg) */}
+          <div className="lg:hidden space-y-6">
             {groupedByMonth.map((group) => (
-              <div key={group.monthKey} className="space-y-2">
-                <div className="flex items-center justify-between px-1">
-                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#0F766E]">
-                    <Calendar className="h-3 w-3" />
-                    {group.label}
-                  </span>
-                  <span className="text-[10.5px] font-bold text-[#78716C] tabular-nums">
-                    {group.rows.reduce((sum, r) => sum + r.dayCount, 0)}d
-                  </span>
-                </div>
+              <div key={group.monthKey} className="space-y-3">
+                {renderMonthDivider(
+                  group.label,
+                  group.rows.length,
+                  group.rows.reduce((sum, r) => sum + r.dayCount, 0),
+                )}
 
-                {group.rows.map((session) => {
-                  const editable = canEditSession(session);
-                  const values = getDraftValues(session);
-                  const dirty = isRowDirty(session);
-                  const isSaving = Boolean(savingRowIds[session.id]);
-                  const isLogged = session.courseTitle.trim().length > 0;
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {group.rows.map((session) => {
+                    const editable = canEditSession(session);
+                    const values = getDraftValues(session);
+                    const dirty = isRowDirty(session);
+                    const isSaving = Boolean(savingRowIds[session.id]);
+                    const isLogged = session.courseTitle.trim().length > 0;
+                    const accentClass = getRowAccentClass(dirty, isLogged);
 
-                  return (
-                    <div
-                      key={session.id}
-                      className={`rounded-[20px] border bg-white p-3.5 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-2.5 ${
-                        dirty ? 'border-[#0F766E]' : 'border-[#E7E5E4]'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-1.5 flex-wrap">
-                            <span className="text-xs font-extrabold text-[#18181B] tabular-nums">
-                              {formatSessionDateRange(session.startDate, session.endDate)}
-                            </span>
-                            <span className="rounded-md border border-[#FDBA74] bg-[#FFEDD5] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#9A3412] tabular-nums">
-                              {session.dayCount}d
-                            </span>
-                            {session.hasAmendedDay && (
-                              <span className="rounded bg-[#FEF3C7] px-1.5 py-0.25 text-[9px] font-extrabold text-[#92400E]">
-                                Amended
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 text-[10.5px] font-semibold text-[#78716C]">
-                            {formatSessionWeekdayRange(session.startDate, session.endDate)}
+                    return (
+                      <div
+                        key={session.id}
+                        className={`rounded-[20px] border border-[#E7E5E4] bg-white p-3.5 shadow-[0_2px_10px_rgba(28,25,23,0.03)] space-y-2.5 ${accentClass}`}
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 space-y-1">
                             {effectiveView === 'department' && (
-                              <span className="text-[#18181B] font-extrabold">
-                                {' '}
-                                · {session.rosterName}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#EFECE6] text-[10px] font-extrabold text-[#57534E]">
+                                  {getInitials(session.rosterName)}
+                                </span>
+                                <span className="text-[13px] font-extrabold text-[#18181B] leading-snug">
+                                  {session.rosterName}
+                                </span>
+                              </div>
                             )}
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="text-xs font-extrabold text-[#18181B] tabular-nums">
+                                {formatSessionDateRange(session.startDate, session.endDate)}
+                              </span>
+                              <span className="rounded-md border border-[#FDBA74] bg-[#FFEDD5] px-1.5 py-0.5 text-[9.5px] font-extrabold text-[#9A3412] tabular-nums">
+                                {session.dayCount}d
+                              </span>
+                              {session.hasAmendedDay && (
+                                <span className="rounded bg-[#FEF3C7] px-1.5 py-0.25 text-[9px] font-extrabold text-[#92400E]">
+                                  Amended
+                                </span>
+                              )}
+                            </div>
                           </div>
+
+                          {dirty && editable ? (
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                type="button"
+                                onClick={() => handleResetRow(session.id)}
+                                disabled={isSaving}
+                                aria-label="Discard row changes"
+                                className="min-h-[32px] rounded-full border border-[#E7E5E4] bg-white p-1.5 text-[#78716C]"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => void handleSaveRow(session)}
+                                disabled={isSaving}
+                                className="min-h-[32px] inline-flex items-center gap-1 rounded-full bg-[#0F766E] px-3 py-1 text-[11px] font-extrabold text-white"
+                              >
+                                {isSaving ? (
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                ) : (
+                                  <Check className="h-3 w-3" />
+                                )}
+                                <span>Save</span>
+                              </button>
+                            </div>
+                          ) : isLogged ? (
+                            <span className="shrink-0 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[10px] font-extrabold text-[#065F46]">
+                              Logged ✓
+                            </span>
+                          ) : (
+                            <span className="shrink-0 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[10px] font-extrabold text-[#92400E]">
+                              Pending
+                            </span>
+                          )}
                         </div>
 
-                        {dirty && editable ? (
-                          <div className="flex items-center gap-1 shrink-0">
-                            <button
-                              type="button"
-                              onClick={() => handleResetRow(session.id)}
-                              disabled={isSaving}
-                              aria-label="Discard row changes"
-                              className="rounded-full border border-[#E7E5E4] bg-white p-1.5 text-[#78716C]"
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleSaveRow(session)}
-                              disabled={isSaving}
-                              className="inline-flex items-center gap-1 rounded-full bg-[#0F766E] px-2.5 py-1 text-[10.5px] font-extrabold text-white"
-                            >
-                              {isSaving ? (
-                                <Loader2 className="h-3 w-3 animate-spin" />
-                              ) : (
-                                <Check className="h-3 w-3" />
-                              )}
-                              <span>Save</span>
-                            </button>
+                        <div className="rounded-xl bg-[#FAF8F5] px-3 py-2 space-y-0.5 text-[10.5px] font-semibold text-[#78716C]">
+                          <div>{formatSessionWeekdayRange(session.startDate, session.endDate)}</div>
+                          {session.rosterNotes.length > 0 && (
+                            <div className="italic text-[#57534E]">
+                              Roster note: {session.rosterNotes.join(' · ')}
+                            </div>
+                          )}
+                        </div>
+
+                        {editable ? (
+                          <div className="space-y-2">
+                            <textarea
+                              rows={2}
+                              maxLength={250}
+                              aria-label={`Course title for ${session.rosterName} on ${session.startDate}`}
+                              value={values.courseTitle}
+                              onChange={(e) =>
+                                handleFieldChange(session, 'courseTitle', e.target.value)
+                              }
+                              placeholder="Course title (e.g. ATLS, POCUS)..."
+                              className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-[13px] font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
+                            />
+                            <div className="flex flex-wrap items-center gap-2">
+                              <div
+                                role="group"
+                                aria-label={`Attendance role for ${session.rosterName} on ${session.startDate}`}
+                                className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
+                              >
+                                <button
+                                  type="button"
+                                  aria-pressed={values.attendanceRole === 'ajk'}
+                                  onClick={() =>
+                                    handleFieldChange(
+                                      session,
+                                      'attendanceRole',
+                                      values.attendanceRole === 'ajk' ? null : 'ajk',
+                                    )
+                                  }
+                                  className={`min-h-[30px] rounded-full px-3 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                    values.attendanceRole === 'ajk'
+                                      ? 'bg-[#18181B] text-white shadow-2xs'
+                                      : 'text-[#57534E]'
+                                  }`}
+                                >
+                                  AJK
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-pressed={values.attendanceRole === 'participant'}
+                                  onClick={() =>
+                                    handleFieldChange(
+                                      session,
+                                      'attendanceRole',
+                                      values.attendanceRole === 'participant'
+                                        ? null
+                                        : 'participant',
+                                    )
+                                  }
+                                  className={`min-h-[30px] rounded-full px-3 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                    values.attendanceRole === 'participant'
+                                      ? 'bg-[#0F766E] text-white shadow-2xs'
+                                      : 'text-[#57534E]'
+                                  }`}
+                                >
+                                  Participant
+                                </button>
+                              </div>
+
+                              <div
+                                role="group"
+                                aria-label={`Course type for ${session.rosterName} on ${session.startDate}`}
+                                className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
+                              >
+                                <button
+                                  type="button"
+                                  aria-pressed={values.courseScope === 'internal'}
+                                  onClick={() =>
+                                    handleFieldChange(
+                                      session,
+                                      'courseScope',
+                                      values.courseScope === 'internal' ? null : 'internal',
+                                    )
+                                  }
+                                  className={`min-h-[30px] rounded-full px-3 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                    values.courseScope === 'internal'
+                                      ? 'bg-[#0F766E] text-white shadow-2xs'
+                                      : 'text-[#57534E]'
+                                  }`}
+                                >
+                                  Internal
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-pressed={values.courseScope === 'external'}
+                                  onClick={() =>
+                                    handleFieldChange(
+                                      session,
+                                      'courseScope',
+                                      values.courseScope === 'external' ? null : 'external',
+                                    )
+                                  }
+                                  className={`min-h-[30px] rounded-full px-3 py-1 text-[10.5px] font-extrabold transition cursor-pointer ${
+                                    values.courseScope === 'external'
+                                      ? 'bg-[#EA580C] text-white shadow-2xs'
+                                      : 'text-[#57534E]'
+                                  }`}
+                                >
+                                  External
+                                </button>
+                              </div>
+                            </div>
+                            <textarea
+                              rows={2}
+                              maxLength={1000}
+                              aria-label={`Comments for ${session.rosterName} on ${session.startDate}`}
+                              value={values.comments}
+                              onChange={(e) =>
+                                handleFieldChange(session, 'comments', e.target.value)
+                              }
+                              placeholder="Comments: venue, organiser, etc."
+                              className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-[13px] font-medium text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
+                            />
                           </div>
-                        ) : isLogged ? (
-                          <span className="shrink-0 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-extrabold text-[#065F46]">
-                            Logged ✓
-                          </span>
                         ) : (
-                          <span className="shrink-0 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2 py-0.5 text-[10px] font-extrabold text-[#92400E]">
-                            Pending
-                          </span>
+                          <div className="space-y-1.5 rounded-xl bg-[#FAF8F5] p-3">
+                            <div className="text-[13px] font-semibold text-[#18181B] leading-snug">
+                              {session.courseTitle || (
+                                <span className="text-[#A8A29E] italic">
+                                  Course title not specified
+                                </span>
+                              )}
+                            </div>
+                            {session.comments && (
+                              <div className="text-[11px] font-medium text-[#57534E] whitespace-pre-wrap">
+                                {session.comments}
+                              </div>
+                            )}
+                            {(session.attendanceRole || session.courseScope) && (
+                              <div className="flex flex-wrap gap-1 pt-0.5">
+                                {session.attendanceRole && (
+                                  <span className="rounded-full border border-[#E7E5E4] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#18181B]">
+                                    {session.attendanceRole === 'ajk' ? 'AJK' : 'Participant'}
+                                  </span>
+                                )}
+                                {session.courseScope && (
+                                  <span className="rounded-full border border-[#FDBA74] bg-[#FFEDD5] px-2 py-0.5 text-[10px] font-extrabold text-[#9A3412]">
+                                    {session.courseScope === 'internal' ? 'Internal' : 'External'}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
+                        {(() => {
+                          const rowAtts = getSessionAttachments(session, attachments);
+                          if (!editable && rowAtts.length === 0) return null;
+                          return (
+                            <div className="flex flex-wrap items-center gap-1.5 pt-2 border-t border-[#EFECE6]">
+                              {rowAtts.map((att) => {
+                                const meta = getAttachmentTypeMeta(att.attachmentType);
+                                return (
+                                  <button
+                                    key={att.id}
+                                    type="button"
+                                    onClick={() => setPreviewAttachment(att)}
+                                    title={`Preview ${att.fileName}`}
+                                    className={`min-h-[34px] inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[10.5px] font-extrabold cursor-pointer ${meta.chipClass}`}
+                                  >
+                                    <Paperclip className="h-3 w-3" />
+                                    <span>{meta.label}</span>
+                                  </button>
+                                );
+                              })}
+                              {editable && (
+                                <button
+                                  type="button"
+                                  onClick={() => setActiveAttachmentsSession(session)}
+                                  aria-label={`Manage attachments for ${session.rosterName} on ${session.startDate}`}
+                                  className="min-h-[34px] inline-flex items-center gap-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-1 text-[10.5px] font-extrabold text-[#0F766E] cursor-pointer"
+                                >
+                                  <Plus className="h-3 w-3" />
+                                  <span>
+                                    {rowAtts.length === 0 ? 'Attach File / Link' : 'Manage'}
+                                  </span>
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })()}
+
+                        {editable && (session.canSplit || session.isSplitFromMultiDay) && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSplitRun(session.runKey)}
+                            className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#0F766E] cursor-pointer"
+                          >
+                            <Split className="h-3 w-3" />
+                            <span>
+                              {session.canSplit
+                                ? 'Split into individual days'
+                                : 'Group consecutive days'}
+                            </span>
+                          </button>
                         )}
                       </div>
-
-                      {editable ? (
-                        <div className="space-y-2">
-                          <input
-                            type="text"
-                            maxLength={250}
-                            aria-label={`Course title for ${session.rosterName} on ${session.startDate}`}
-                            value={values.courseTitle}
-                            onChange={(e) =>
-                              handleFieldChange(session, 'courseTitle', e.target.value)
-                            }
-                            placeholder="Course title (e.g. ATLS, POCUS)..."
-                            className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-semibold text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
-                          />
-                          <div className="flex flex-wrap items-center gap-2">
-                            <div
-                              role="group"
-                              aria-label={`Attendance role for ${session.rosterName} on ${session.startDate}`}
-                              className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
-                            >
-                              <button
-                                type="button"
-                                aria-pressed={values.attendanceRole === 'ajk'}
-                                onClick={() =>
-                                  handleFieldChange(
-                                    session,
-                                    'attendanceRole',
-                                    values.attendanceRole === 'ajk' ? null : 'ajk',
-                                  )
-                                }
-                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
-                                  values.attendanceRole === 'ajk'
-                                    ? 'bg-[#18181B] text-white shadow-2xs'
-                                    : 'text-[#57534E]'
-                                }`}
-                              >
-                                AJK
-                              </button>
-                              <button
-                                type="button"
-                                aria-pressed={values.attendanceRole === 'participant'}
-                                onClick={() =>
-                                  handleFieldChange(
-                                    session,
-                                    'attendanceRole',
-                                    values.attendanceRole === 'participant' ? null : 'participant',
-                                  )
-                                }
-                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
-                                  values.attendanceRole === 'participant'
-                                    ? 'bg-[#0F766E] text-white shadow-2xs'
-                                    : 'text-[#57534E]'
-                                }`}
-                              >
-                                Participant
-                              </button>
-                            </div>
-
-                            <div
-                              role="group"
-                              aria-label={`Course type for ${session.rosterName} on ${session.startDate}`}
-                              className="inline-flex rounded-full border border-[#E7E5E4] bg-[#FAF8F5] p-0.5"
-                            >
-                              <button
-                                type="button"
-                                aria-pressed={values.courseScope === 'internal'}
-                                onClick={() =>
-                                  handleFieldChange(
-                                    session,
-                                    'courseScope',
-                                    values.courseScope === 'internal' ? null : 'internal',
-                                  )
-                                }
-                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
-                                  values.courseScope === 'internal'
-                                    ? 'bg-[#0F766E] text-white shadow-2xs'
-                                    : 'text-[#57534E]'
-                                }`}
-                              >
-                                Internal
-                              </button>
-                              <button
-                                type="button"
-                                aria-pressed={values.courseScope === 'external'}
-                                onClick={() =>
-                                  handleFieldChange(
-                                    session,
-                                    'courseScope',
-                                    values.courseScope === 'external' ? null : 'external',
-                                  )
-                                }
-                                className={`rounded-full px-2.5 py-0.5 text-[10.5px] font-extrabold transition cursor-pointer ${
-                                  values.courseScope === 'external'
-                                    ? 'bg-[#EA580C] text-white shadow-2xs'
-                                    : 'text-[#57534E]'
-                                }`}
-                              >
-                                External
-                              </button>
-                            </div>
-                          </div>
-                          <textarea
-                            rows={2}
-                            maxLength={1000}
-                            aria-label={`Comments for ${session.rosterName} on ${session.startDate}`}
-                            value={values.comments}
-                            onChange={(e) => handleFieldChange(session, 'comments', e.target.value)}
-                            placeholder="Comments: venue, organiser, etc."
-                            className="w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] outline-none focus:bg-white focus:border-[#0F766E]"
-                          />
-                        </div>
-                      ) : (
-                        <div className="space-y-1 rounded-xl bg-[#FAF8F5] p-2.5">
-                          <div className="text-xs font-semibold text-[#18181B]">
-                            {session.courseTitle || (
-                              <span className="text-[#A8A29E] italic">
-                                Course title not specified
-                              </span>
-                            )}
-                          </div>
-                          {session.comments && (
-                            <div className="text-[11px] font-medium text-[#57534E] whitespace-pre-wrap">
-                              {session.comments}
-                            </div>
-                          )}
-                          {(session.attendanceRole || session.courseScope) && (
-                            <div className="flex flex-wrap gap-1 pt-0.5">
-                              {session.attendanceRole && (
-                                <span className="rounded-full border border-[#E7E5E4] bg-white px-2 py-0.5 text-[10px] font-extrabold text-[#18181B]">
-                                  {session.attendanceRole === 'ajk' ? 'AJK' : 'Participant'}
-                                </span>
-                              )}
-                              {session.courseScope && (
-                                <span className="rounded-full border border-[#FDBA74] bg-[#FFEDD5] px-2 py-0.5 text-[10px] font-extrabold text-[#9A3412]">
-                                  {session.courseScope === 'internal' ? 'Internal' : 'External'}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      )}
-
-                      {(() => {
-                        const rowAtts = getSessionAttachments(session, attachments);
-                        if (!editable && rowAtts.length === 0) return null;
-                        return (
-                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EFECE6]">
-                            {rowAtts.map((att) => {
-                              const meta = getAttachmentTypeMeta(att.attachmentType);
-                              return (
-                                <button
-                                  key={att.id}
-                                  type="button"
-                                  onClick={() => setPreviewAttachment(att)}
-                                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold cursor-pointer ${meta.chipClass}`}
-                                >
-                                  <Paperclip className="h-2.5 w-2.5" />
-                                  <span>{meta.label}</span>
-                                </button>
-                              );
-                            })}
-                            {editable && (
-                              <button
-                                type="button"
-                                onClick={() => setActiveAttachmentsSession(session)}
-                                className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0F766E] cursor-pointer"
-                              >
-                                <Plus className="h-2.5 w-2.5" />
-                                <span>
-                                  {rowAtts.length === 0 ? 'Attach File / Link' : 'Manage'}
-                                </span>
-                              </button>
-                            )}
-                          </div>
-                        );
-                      })()}
-
-                      {editable && (session.canSplit || session.isSplitFromMultiDay) && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleSplitRun(session.runKey)}
-                          className="inline-flex items-center gap-1 text-[10.5px] font-extrabold text-[#0F766E] cursor-pointer"
-                        >
-                          <Split className="h-3 w-3" />
-                          <span>
-                            {session.canSplit
-                              ? 'Split into individual days'
-                              : 'Group consecutive days'}
-                          </span>
-                        </button>
-                      )}
-                    </div>
-                  );
-                })}
+                    );
+                  })}
+                </div>
               </div>
             ))}
           </div>
