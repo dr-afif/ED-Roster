@@ -1,5 +1,11 @@
 import { useMemo, useState } from 'react';
 import { Skeleton } from '@/shared/ui';
+import {
+  formatFreezeScopeLabel,
+  getActiveFreezesForDate,
+  isDateFullyFrozen,
+  type RequestFreezePeriod,
+} from '../domain/freeze';
 import { toIsoDate, type RequestRecord } from '../domain/quota';
 import { getRequestVariant } from '../requestTone';
 
@@ -42,6 +48,7 @@ export interface CalendarViewProps {
   selectedDate: Date | null;
   onDateSelect: (date: Date) => void;
   publicHolidays?: Array<{ holiday_date: string; name: string }>;
+  freezePeriods?: RequestFreezePeriod[];
   selectedMonth?: Date;
   onPrevMonth?: () => void;
   onNextMonth?: () => void;
@@ -55,6 +62,7 @@ export function CalendarView({
   selectedDate,
   onDateSelect,
   publicHolidays = [],
+  freezePeriods = [],
   selectedMonth,
   onPrevMonth,
   onNextMonth,
@@ -189,6 +197,12 @@ export function CalendarView({
             const isSelected = dateKey === selectedKey;
             const holidayName = holidaysByDate.get(dateKey);
             const isHoliday = Boolean(holidayName);
+            const dateFreezes = getActiveFreezesForDate(freezePeriods, dateKey);
+            const isFullyFrozen = isDateFullyFrozen(freezePeriods, dateKey);
+            const isPartiallyFrozen = !isFullyFrozen && dateFreezes.length > 0;
+            const freezeSummaryText = dateFreezes
+              .map((rule) => `${rule.label} (${formatFreezeScopeLabel(rule)})`)
+              .join(' · ');
 
             const cellClasses = [
               'calendar__cell',
@@ -196,6 +210,8 @@ export function CalendarView({
               isToday ? 'calendar__cell--today' : '',
               isSelected ? 'calendar__cell--selected' : '',
               isHoliday ? 'calendar__cell--holiday' : '',
+              isFullyFrozen ? 'calendar__cell--frozen' : '',
+              isPartiallyFrozen ? 'calendar__cell--frozen-partial' : '',
             ]
               .filter(Boolean)
               .join(' ');
@@ -220,10 +236,29 @@ export function CalendarView({
                   day: 'numeric',
                   month: 'long',
                   year: 'numeric',
-                })}${isHoliday ? ` - Public Holiday: ${holidayName}` : ''}`}
+                })}${isHoliday ? ` - Public Holiday: ${holidayName}` : ''}${
+                  dateFreezes.length > 0 ? ` - Frozen: ${freezeSummaryText}` : ''
+                }`}
               >
                 <div className="calendar__cell-header">
                   <span className={dateClasses}>{dayNumber}</span>
+                  {dateFreezes.length > 0 ? (
+                    <span
+                      className={`max-w-full truncate rounded-[4px] px-1 py-0.5 text-center text-[6.5px] sm:text-[8px] font-extrabold leading-[1.1] ${
+                        isFullyFrozen
+                          ? 'bg-[#FFE4E6] text-[#9F1239]'
+                          : 'bg-[#FEF3C7] text-[#92400E]'
+                      }`}
+                      title={`Frozen: ${freezeSummaryText}`}
+                    >
+                      🔒{' '}
+                      {isFullyFrozen
+                        ? 'Frozen'
+                        : dateFreezes[0]?.scope === 'off_group'
+                          ? 'Leave Locked'
+                          : 'Partial Lock'}
+                    </span>
+                  ) : null}
                   {holidayName ? (
                     <span
                       className="max-w-full truncate rounded-[4px] bg-[#FFE4E6] px-1 py-0.5 text-center text-[6.5px] sm:text-[8px] font-extrabold leading-[1.1] text-[#BE123C]"

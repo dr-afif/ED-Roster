@@ -26,6 +26,9 @@ export const queryKeys = {
     mine: () => [...queryKeys.requests.all, 'mine'] as const,
     period: (yearMonth: string) => [...queryKeys.requests.all, 'period', yearMonth] as const,
   },
+  requestFreezes: {
+    all: ['request-freezes'] as const,
+  },
   rosters: {
     all: ['rosters'] as const,
     period: (year: string, month: string) =>

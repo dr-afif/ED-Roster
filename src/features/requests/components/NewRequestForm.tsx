@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle } from 'lucide-react';
+import { getBlockingFreezeForShift, type RequestFreezePeriod } from '../domain/freeze';
 import { getRequestPillClasses } from '../requestTone';
 import {
   ADMIN_ALL_SHIFT_TYPES,
@@ -42,6 +43,7 @@ export interface NewRequestFormProps {
     staffId?: number;
   } | null;
   requests: RequestRecord[];
+  freezePeriods?: RequestFreezePeriod[];
   teamMembers?: Array<{
     id: number;
     roster_name: string;
@@ -68,6 +70,7 @@ export function NewRequestForm({
   quotaConfig,
   initialValues,
   requests = [],
+  freezePeriods = [],
   teamMembers = [],
   onSubmit,
   isSubmitting = false,
@@ -153,6 +156,40 @@ export function NewRequestForm({
   const selectedDateKey = toIsoDate(date);
   const isEditing = Boolean(initialValues?.id);
 
+  useEffect(() => {
+    if (isOwner || isEditing || !selectedDateKey) return;
+    const currentBlocked = getBlockingFreezeForShift(freezePeriods, selectedDateKey, request);
+    if (!currentBlocked) return;
+
+    const firstAvailable = availableShiftTypes.find((st) => {
+      const blocked = getBlockingFreezeForShift(freezePeriods, selectedDateKey, st.Name);
+      if (blocked) return false;
+      const status = getLimitStatusForType({
+        type: st.Name,
+        date: selectedDateKey,
+        limitGroupIdByShiftType,
+        limitGroupById,
+        usageByDateAndGroup,
+        initialValues: null,
+      });
+      return !(status.isLimited && status.isAtLimit);
+    });
+
+    if (firstAvailable && firstAvailable.Name !== request) {
+      setRequest(firstAvailable.Name);
+    }
+  }, [
+    isOwner,
+    isEditing,
+    selectedDateKey,
+    request,
+    freezePeriods,
+    availableShiftTypes,
+    limitGroupIdByShiftType,
+    limitGroupById,
+    usageByDateAndGroup,
+  ]);
+
   const existingSameDateRequest = useMemo(() => {
     if (!selectedDateKey || !targetStaffId) return null;
     return (
@@ -237,6 +274,46 @@ export function NewRequestForm({
     if (!targetStaffId) {
       setValidationError('Please select a staff member.');
       return;
+    }
+
+    if (!isOwner) {
+      const targetFreeze = getBlockingFreezeForShift(freezePeriods, selectedDateKey, upperReq);
+      if (targetFreeze) {
+        setValidationError(
+          `Requests for ${upperReq} are frozen on ${selectedDateKey} (${targetFreeze.label}${
+            targetFreeze.reason ? ` — ${targetFreeze.reason}` : ''
+          }).`,
+        );
+        return;
+      }
+
+      if (isEditing && initialValues?.date) {
+        const origFreeze = getBlockingFreezeForShift(
+          freezePeriods,
+          toIsoDate(initialValues.date),
+          initialValues.request || 'OFF',
+        );
+        if (origFreeze) {
+          setValidationError(
+            `This request on ${toIsoDate(initialValues.date)} is frozen (${origFreeze.label}) and cannot be modified.`,
+          );
+          return;
+        }
+      }
+
+      if (!isEditing && existingSameDateRequest) {
+        const existingFreeze = getBlockingFreezeForShift(
+          freezePeriods,
+          selectedDateKey,
+          existingSameDateRequest.request || 'OFF',
+        );
+        if (existingFreeze) {
+          setValidationError(
+            `Your existing ${existingSameDateRequest.request} request on ${selectedDateKey} is frozen (${existingFreeze.label}) and cannot be replaced.`,
+          );
+          return;
+        }
+      }
     }
 
     // Check daily limit (skip if Owner/Admin)
@@ -483,28 +560,40 @@ export function NewRequestForm({
                   initialValues: effectiveInitialForQuota,
                 });
 
+                const freezeRule = !isOwner
+                  ? getBlockingFreezeForShift(freezePeriods, selectedDateKey, st.Name)
+                  : null;
+                const isFrozen = Boolean(freezeRule);
                 const isCapped = !isOwner && status.isLimited && Boolean(status.isAtLimit);
+                const isDisabled = isCapped || isFrozen;
                 const isSelected = request === st.Name;
 
                 return (
                   <button
                     key={st.Name}
                     type="button"
-                    disabled={isCapped}
-                    title={st.Name + (isCapped ? ' (Full / Capped)' : '')}
+                    disabled={isDisabled}
+                    title={
+                      st.Name +
+                      (isFrozen
+                        ? ` (Frozen: ${freezeRule?.label ?? 'Blocked'})`
+                        : isCapped
+                          ? ' (Full / Capped)'
+                          : '')
+                    }
                     onClick={() => {
                       setValidationError('');
                       setRequest(st.Name);
                     }}
                     className={`rounded-[14px] py-2.5 px-2 text-center text-[12px] font-extrabold transition active:scale-[0.96] cursor-pointer ${
-                      isCapped
+                      isDisabled
                         ? 'border border-[#E7E5E4] bg-stone-100 text-stone-400 opacity-55 cursor-not-allowed'
                         : `${getRequestPillClasses(st.Name)} ${
                             isSelected ? 'ring-2 ring-[#18181B] ring-offset-2' : ''
                           }`
                     }`}
                   >
-                    <span className="truncate">{st.Name}</span>
+                    <span className="truncate">{isFrozen ? `🔒 ${st.Name}` : st.Name}</span>
                   </button>
                 );
               })}

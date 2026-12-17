@@ -1,5 +1,10 @@
 import { useMemo, useState } from 'react';
 import { Skeleton, useIsMobileViewport } from '@/shared/ui';
+import {
+  formatFreezeScopeLabel,
+  getActiveFreezesForDate,
+  type RequestFreezePeriod,
+} from '../domain/freeze';
 import { getMonthKey, toIsoDate, type RequestRecord } from '../domain/quota';
 import { getRequestPillClasses, getRequestVariant } from '../requestTone';
 
@@ -28,6 +33,7 @@ function isWeekend(dateObj: Date) {
 export interface RosterTableProps {
   names: string[];
   requests: RequestRecord[];
+  freezePeriods?: RequestFreezePeriod[];
   isLoadingNames?: boolean;
   selectedMonth?: Date;
   onPrevMonth?: () => void;
@@ -39,6 +45,7 @@ export interface RosterTableProps {
 export function RosterTable({
   names = [],
   requests = [],
+  freezePeriods = [],
   isLoadingNames = false,
   selectedMonth,
   onPrevMonth,
@@ -216,16 +223,32 @@ export function RosterTable({
                 <th className="sticky left-0 z-10 bg-[#FAF8F5] px-2.5 py-2 text-left font-extrabold text-[#18181B] border-b border-r border-[#E7E5E4]">
                   Name
                 </th>
-                {dates.map((day) => (
-                  <th
-                    key={day.key}
-                    className={`whitespace-nowrap border-b border-[#E7E5E4] px-2 py-1.5 text-center font-bold text-[#57534E] ${
-                      isWeekend(day.raw) ? 'bg-[#FEF3C7]/70 text-[#B45309]' : 'bg-[#FAF8F5]'
-                    }`}
-                  >
-                    {day.label}
-                  </th>
-                ))}
+                {dates.map((day) => {
+                  const dayFreezes = getActiveFreezesForDate(freezePeriods, day.key);
+                  const freezeTitle = dayFreezes
+                    .map((rule) => `${rule.label} (${formatFreezeScopeLabel(rule)})`)
+                    .join(' · ');
+                  return (
+                    <th
+                      key={day.key}
+                      title={freezeTitle || undefined}
+                      className={`whitespace-nowrap border-b border-[#E7E5E4] px-2 py-1.5 text-center font-bold text-[#57534E] ${
+                        dayFreezes.length > 0
+                          ? 'bg-[#FFE4E6]/80 text-[#9F1239]'
+                          : isWeekend(day.raw)
+                            ? 'bg-[#FEF3C7]/70 text-[#B45309]'
+                            : 'bg-[#FAF8F5]'
+                      }`}
+                    >
+                      {day.label}
+                      {dayFreezes.length > 0 ? (
+                        <span className="ml-0.5 text-[9px]" aria-label="Frozen date">
+                          🔒
+                        </span>
+                      ) : null}
+                    </th>
+                  );
+                })}
               </tr>
             </thead>
             <tbody>

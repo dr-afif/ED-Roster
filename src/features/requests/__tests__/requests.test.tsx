@@ -1,10 +1,11 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StaffRequestsRoute, AdminRequestsRoute } from '../RequestsRoutes';
 import { NewRequestForm } from '../components/NewRequestForm';
 import { getRequestPillClasses, getRequestVariant } from '../requestTone';
+import type { RequestFreezePeriod } from '../domain/freeze';
 import { AuthContext, type AuthBoundaryState } from '@/platform/auth/authContext';
 import {
   buildUsageByDateAndGroup,
@@ -19,6 +20,21 @@ import {
 
 const mockSubmitMutateAsync = vi.fn().mockResolvedValue({});
 const mockDeleteMutateAsync = vi.fn().mockResolvedValue(true);
+let mockFreezePeriods: RequestFreezePeriod[] = [];
+
+vi.mock('../useRequestFreezePeriods', () => ({
+  useRequestFreezePeriodsQuery: () => ({
+    data: mockFreezePeriods,
+    isLoading: false,
+    error: null,
+  }),
+}));
+
+beforeEach(() => {
+  mockFreezePeriods = [];
+  mockSubmitMutateAsync.mockClear();
+  mockDeleteMutateAsync.mockClear();
+});
 
 vi.mock('../useRequests', () => ({
   useAllRequestsQuery: () => ({
@@ -643,6 +659,107 @@ describe('Daily OFF / Leave Quota Counting Across Statuses & Admin Codes', () =>
           isOwner={true}
           initialValues={{ date: '2026-12-18' }}
           requests={occupiedRequests}
+          onSubmit={vi.fn().mockResolvedValue(undefined)}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /^OFF$/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /^AL$/i })).not.toBeDisabled();
+  });
+});
+
+describe('Request Freeze Period Enforcement & Owner Override', () => {
+  it('locks MO calendar date, hides NewRequestForm on full freeze, and locks edit/delete in My List', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    vi.setSystemTime(new Date('2026-11-15T10:00:00+08:00'));
+    mockFreezePeriods = [
+      {
+        id: 99,
+        label: 'Year-End Blackout',
+        start_date: '2026-12-15',
+        end_date: '2026-12-15',
+        scope: 'all',
+        shift_codes: [],
+        reason: 'Critical staffing window',
+        is_active: true,
+      },
+    ];
+
+    try {
+      renderStaffRequests('staff');
+
+      expect(screen.getByText(/Active Request Freeze in This Month/i)).toBeInTheDocument();
+      expect(screen.getAllByText(/Year-End Blackout/i).length).toBeGreaterThanOrEqual(1);
+
+      const frozenDayCell = screen.getByRole('button', { name: /15 December 2026.*Frozen/i });
+      fireEvent.click(frozenDayCell);
+
+      expect(await screen.findByText(/Requests Frozen on This Date/i)).toBeInTheDocument();
+      expect(
+        screen.getByText(
+          /This date is frozen for all MO requests\. Adding, editing, or deleting requests is disabled\./i,
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Save Request/i })).not.toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole('button', { name: /Close panel/i }));
+      fireEvent.click(screen.getByRole('button', { name: /My List/i }));
+
+      expect(screen.getAllByText(/🔒 Frozen/i).length).toBeGreaterThanOrEqual(1);
+      expect(screen.queryByRole('button', { name: /^Edit$/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /^Delete$/i })).not.toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('disables only frozen shift codes on partial freeze for MOs while allowing Owner override', () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    const partialFreezes: RequestFreezePeriod[] = [
+      {
+        id: 100,
+        label: 'Audit Leave Lock',
+        start_date: '2026-12-18',
+        end_date: '2026-12-18',
+        scope: 'off_group',
+        shift_codes: [],
+        reason: null,
+        is_active: true,
+      },
+    ];
+
+    const { rerender } = render(
+      <QueryClientProvider client={queryClient}>
+        <NewRequestForm
+          selectedName="Dr Afif"
+          selectedStaffId={1}
+          isOwner={false}
+          initialValues={{ date: '2026-12-18' }}
+          requests={[]}
+          freezePeriods={partialFreezes}
+          onSubmit={vi.fn().mockResolvedValue(undefined)}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByRole('button', { name: /OFF/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /AL/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: /^AM$/i })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: /^ON1$/i })).not.toBeDisabled();
+
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <NewRequestForm
+          selectedName="Dr Afif"
+          selectedStaffId={1}
+          isOwner={true}
+          initialValues={{ date: '2026-12-18' }}
+          requests={[]}
+          freezePeriods={partialFreezes}
           onSubmit={vi.fn().mockResolvedValue(undefined)}
         />
       </QueryClientProvider>,

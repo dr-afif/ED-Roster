@@ -681,6 +681,51 @@ export type Database = {
         };
         Relationships: [];
       };
+      request_freeze_periods: {
+        Row: {
+          created_at: string;
+          created_by: string | null;
+          end_date: string;
+          id: number;
+          is_active: boolean;
+          label: string;
+          reason: string | null;
+          scope: string;
+          shift_codes: string[];
+          start_date: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          created_at?: string;
+          created_by?: string | null;
+          end_date: string;
+          id?: never;
+          is_active?: boolean;
+          label: string;
+          reason?: string | null;
+          scope?: string;
+          shift_codes?: string[];
+          start_date: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          created_at?: string;
+          created_by?: string | null;
+          end_date?: string;
+          id?: never;
+          is_active?: boolean;
+          label?: string;
+          reason?: string | null;
+          scope?: string;
+          shift_codes?: string[];
+          start_date?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [];
+      };
       request_status_events: {
         Row: {
           actor_auth_user_id: string | null;

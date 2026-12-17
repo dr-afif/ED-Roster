@@ -83,6 +83,16 @@
   border-color: #fecdd3;
 }
 
+.calendar__cell--frozen {
+  background: repeating-linear-gradient(-45deg, #fff1f2, #fff1f2 6px, #ffe4e6 6px, #ffe4e6 12px);
+  border-color: #fda4af;
+}
+
+.calendar__cell--frozen-partial {
+  background: #fffbeb;
+  border-color: #fcd34d;
+}
+
 .calendar__cell--selected {
   border-color: #e06d53;
   box-shadow: 0 0 0 2px rgba(224, 109, 83, 0.28);

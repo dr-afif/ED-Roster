@@ -1,6 +1,13 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle } from 'lucide-react';
+import { AlertTriangle, Lock } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import {
+  formatFreezeDateRange,
+  formatFreezeScopeLabel,
+  getActiveFreezesInMonth,
+  getBlockingFreezeForShift,
+} from './domain/freeze';
+import { useRequestFreezePeriodsQuery } from './useRequestFreezePeriods';
 import { FIRST_NATIVE_ROSTER_PERIOD } from '@/shared/dates';
 import {
   buildRequestWindowSummary,
@@ -53,6 +60,7 @@ export function StaffRequestsRoute() {
   const { data: requests = [], isLoading: isLoadingRequests } = useAllRequestsQuery();
   const { data: teamMembers = [], isLoading: isLoadingMembers } = useTeamMembersQuery();
   const { data: publicHolidays = [] } = usePublicHolidaysQuery();
+  const { data: freezePeriods = [] } = useRequestFreezePeriodsQuery();
   const { data: ruleVersion } = useRuleVersionQuery();
 
   const rawRuleConfig = (ruleVersion?.config as Record<string, unknown>) ?? {};
@@ -131,6 +139,11 @@ export function StaffRequestsRoute() {
 
   const selectedMonthKey = getMonthKey(selectedMonth);
 
+  const monthFreezes = useMemo(
+    () => getActiveFreezesInMonth(freezePeriods, selectedMonthKey),
+    [freezePeriods, selectedMonthKey],
+  );
+
   const userRequestsCount = useMemo(() => {
     const comparisonName = (selectedName || '').trim().toLowerCase();
     return requests.filter((request) => {
@@ -199,6 +212,19 @@ export function StaffRequestsRoute() {
 
   const handleDeleteRequest = async (request: RequestRecord) => {
     if (!request.id) return;
+    if (!isOwner) {
+      const blockingFreeze = getBlockingFreezeForShift(
+        freezePeriods,
+        toIsoDate(request.date),
+        request.request,
+      );
+      if (blockingFreeze) {
+        setActionError(
+          `This request on ${toIsoDate(request.date)} is frozen (${blockingFreeze.label}) and cannot be deleted.`,
+        );
+        return;
+      }
+    }
     try {
       setActionError('');
       await deleteMutation.mutateAsync(request.id);
@@ -273,6 +299,31 @@ export function StaffRequestsRoute() {
           <span className="truncate">{liveWindowSummary}</span>
         </span>
       </div>
+
+      {monthFreezes.length > 0 ? (
+        <div
+          role="status"
+          className="rounded-[18px] border border-[#FECACA] bg-[#FFF1F2] px-3.5 py-2.5 text-[11px] text-[#9F1239] space-y-1"
+        >
+          <div className="flex items-center gap-1.5 font-extrabold">
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {monthFreezes.length === 1
+                ? 'Active Request Freeze in This Month'
+                : `${monthFreezes.length} Active Request Freezes in This Month`}
+            </span>
+          </div>
+          <ul className="space-y-0.5 pl-5 list-disc">
+            {monthFreezes.map((rule) => (
+              <li key={rule.id} className="font-semibold">
+                <span className="font-extrabold">{rule.label}</span> (
+                {formatFreezeDateRange(rule.start_date, rule.end_date)}) ·{' '}
+                {formatFreezeScopeLabel(rule)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
 
       {/* Sticky Rounded-Full 3-Tab Sliding Switcher */}
       <div className="sticky-subbar">
@@ -424,6 +475,7 @@ export function StaffRequestsRoute() {
           selectedDate={selectedDate}
           onDateSelect={handleDateSelect}
           publicHolidays={publicHolidays}
+          freezePeriods={freezePeriods}
           selectedMonth={selectedMonth}
           onPrevMonth={handlePrevMonth}
           onNextMonth={handleNextMonth}
@@ -434,6 +486,7 @@ export function StaffRequestsRoute() {
         <RosterTable
           names={teamMemberNames}
           requests={requests}
+          freezePeriods={freezePeriods}
           isLoadingNames={isLoadingMembers}
           selectedMonth={selectedMonth}
           onPrevMonth={handlePrevMonth}
@@ -444,8 +497,10 @@ export function StaffRequestsRoute() {
       ) : (
         <UserRequests
           requests={requests}
+          freezePeriods={freezePeriods}
           selectedName={selectedName}
           selectedStaffId={selectedStaffId}
+          isOwner={isOwner}
           selectedMonth={selectedMonth}
           monthlyLimit={requestMonthlyLimit}
           onPrevMonth={handlePrevMonth}
@@ -478,6 +533,7 @@ export function StaffRequestsRoute() {
           date={selectedDate}
           holidayName={holidaysByDate.get(toIsoDate(selectedDate))}
           requests={requests}
+          freezePeriods={freezePeriods}
           selectedName={selectedName}
           selectedStaffId={selectedStaffId}
           isOwner={isOwner}

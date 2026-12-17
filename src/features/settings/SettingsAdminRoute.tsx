@@ -17,6 +17,7 @@ import {
   useAppUiState,
   useToast,
 } from '@/shared/ui';
+import { RequestFreezeSection } from './components/RequestFreezeSection';
 
 class MetadataErrorBoundary extends Component<
   { fallback: string; children: ReactNode },
@@ -186,8 +187,8 @@ export function SettingsAdminRoute() {
               <span className="sr-only"> — System Settings &amp; Request Quotas</span>
             </h1>
             <p className="mt-0.5 text-[13px] font-medium text-[#78716C]">
-              Configure department identity, monthly request submission cutoffs, and automation
-              integrations.
+              Configure department identity, monthly request submission cutoffs, freeze dates, and
+              automation integrations.
             </p>
           </div>
           <StatusBadge label="Configuration Active" tone="teal" icon={Settings} />
@@ -452,6 +453,8 @@ export function SettingsAdminRoute() {
             </div>
           </div>
         </div>
+
+        <RequestFreezeSection />
       </div>
     </OwnerUxBoundary>
   );

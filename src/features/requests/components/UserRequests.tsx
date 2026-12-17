@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { Skeleton } from '@/shared/ui';
+import { getBlockingFreezeForShift, type RequestFreezePeriod } from '../domain/freeze';
 import { DEFAULT_MONTHLY_LIMIT, getMonthKey, toIsoDate, type RequestRecord } from '../domain/quota';
 import { getRequestPillClasses } from '../requestTone';
 
@@ -16,8 +17,10 @@ function formatDisplayDate(dateLike: string | Date): string {
 
 export interface UserRequestsProps {
   requests: RequestRecord[];
+  freezePeriods?: RequestFreezePeriod[];
   selectedName: string;
   selectedStaffId?: number;
+  isOwner?: boolean;
   selectedMonth?: Date;
   monthlyLimit?: number;
   onPrevMonth?: () => void;
@@ -31,8 +34,10 @@ export interface UserRequestsProps {
 
 export function UserRequests({
   requests = [],
+  freezePeriods = [],
   selectedName,
   selectedStaffId,
+  isOwner = false,
   selectedMonth,
   monthlyLimit = DEFAULT_MONTHLY_LIMIT,
   onPrevMonth,
@@ -166,56 +171,70 @@ export function UserRequests({
         </div>
       ) : (
         <ul className="space-y-2">
-          {filteredRequests.map((request) => (
-            <li
-              key={request.id ?? `${request.name}-${request.date}`}
-              className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[#EFECE6] bg-[#FAF8F5] px-3.5 py-2.5"
-            >
-              <button
-                type="button"
-                disabled={isWindowClosed}
-                onClick={() => !isWindowClosed && onEdit(request)}
-                className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer disabled:cursor-default"
-              >
-                <span
-                  className={`shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ${getRequestPillClasses(
-                    request.request,
-                  )}`}
-                >
-                  {request.request}
-                </span>
-                <div className="min-w-0">
-                  <div className="text-[12.5px] font-extrabold text-[#18181B]">
-                    {formatDisplayDate(request.date)}
-                  </div>
-                  {request.comment ? (
-                    <div className="truncate text-[11px] font-medium text-[#78716C]">
-                      {request.comment}
-                    </div>
-                  ) : null}
-                </div>
-              </button>
+          {filteredRequests.map((request) => {
+            const blockingFreeze = !isOwner
+              ? getBlockingFreezeForShift(freezePeriods, toIsoDate(request.date), request.request)
+              : null;
+            const isLocked = isWindowClosed || Boolean(blockingFreeze);
 
-              {!isWindowClosed ? (
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => onEdit(request)}
-                    className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F766E] hover:border-[#0F766E] cursor-pointer"
+            return (
+              <li
+                key={request.id ?? `${request.name}-${request.date}`}
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[18px] border border-[#EFECE6] bg-[#FAF8F5] px-3.5 py-2.5"
+              >
+                <button
+                  type="button"
+                  disabled={isLocked}
+                  onClick={() => !isLocked && onEdit(request)}
+                  className="flex min-w-0 flex-1 items-center gap-2.5 text-left cursor-pointer disabled:cursor-default"
+                >
+                  <span
+                    className={`shrink-0 rounded-full px-2.5 py-1 text-[10.5px] font-extrabold ${getRequestPillClasses(
+                      request.request,
+                    )}`}
                   >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDelete(request)}
-                    className="rounded-full border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] hover:bg-rose-100 cursor-pointer"
+                    {request.request}
+                  </span>
+                  <div className="min-w-0">
+                    <div className="text-[12.5px] font-extrabold text-[#18181B]">
+                      {formatDisplayDate(request.date)}
+                    </div>
+                    {request.comment ? (
+                      <div className="truncate text-[11px] font-medium text-[#78716C]">
+                        {request.comment}
+                      </div>
+                    ) : null}
+                  </div>
+                </button>
+
+                {blockingFreeze ? (
+                  <span
+                    title={`Frozen: ${blockingFreeze.label}`}
+                    className="shrink-0 rounded-full border border-[#FECACA] bg-[#FFE4E6] px-2.5 py-1 text-[10px] font-extrabold text-[#9F1239]"
                   >
-                    Delete
-                  </button>
-                </div>
-              ) : null}
-            </li>
-          ))}
+                    🔒 Frozen
+                  </span>
+                ) : !isWindowClosed ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => onEdit(request)}
+                      className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-1 text-[11px] font-bold text-[#0F766E] hover:border-[#0F766E] cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDelete(request)}
+                      className="rounded-full border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1 text-[11px] font-bold text-[#B91C1C] hover:bg-rose-100 cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>
