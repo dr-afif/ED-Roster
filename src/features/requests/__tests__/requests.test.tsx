@@ -692,7 +692,9 @@ describe('Request Freeze Period Enforcement & Owner Override', () => {
       expect(screen.getByText(/Active Request Freeze in This Month/i)).toBeInTheDocument();
       expect(screen.getAllByText(/Year-End Blackout/i).length).toBeGreaterThanOrEqual(1);
 
-      const frozenDayCell = screen.getByRole('button', { name: /15 December 2026.*Frozen/i });
+      const frozenDayCell = screen.getByRole('button', {
+        name: /(?:15 December 2026|December 15, 2026).*Frozen/i,
+      });
       fireEvent.click(frozenDayCell);
 
       expect(await screen.findByText(/Requests Frozen on This Date/i)).toBeInTheDocument();
