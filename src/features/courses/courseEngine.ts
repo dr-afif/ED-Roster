@@ -1,4 +1,5 @@
 import type {
+  CourseAttachmentRecord,
   CourseMetadataRecord,
   CourseSessionRow,
   CourseStaffIdentity,
@@ -7,6 +8,73 @@ import type {
   RawAmendmentCourseLine,
   RawPlannedCourseRow,
 } from './types';
+
+export const COURSES_SHARED_DRIVE_FOLDER_URL =
+  'https://drive.google.com/drive/folders/1rxhtGBqOIVRa6vEm7Q8habfGckGHfPZn';
+
+/**
+ * Extracts a Google Drive or Google Docs file ID from common share/view URLs.
+ */
+export function extractGoogleDriveFileId(rawUrl: string): string | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+
+  try {
+    const parsed = new URL(trimmed);
+    const host = parsed.hostname.toLowerCase();
+    if (!host.endsWith('drive.google.com') && !host.endsWith('docs.google.com')) {
+      return null;
+    }
+
+    const pathMatch = parsed.pathname.match(
+      /\/(?:file|document|spreadsheets|presentation)\/d\/([A-Za-z0-9_-]{10,})/,
+    );
+    if (pathMatch?.[1]) {
+      return pathMatch[1];
+    }
+
+    const idParam = parsed.searchParams.get('id');
+    if (idParam && /^[A-Za-z0-9_-]{10,}$/.test(idParam)) {
+      return idParam;
+    }
+  } catch {
+    return null;
+  }
+
+  return null;
+}
+
+/**
+ * Returns all attachments belonging to any date in a course session for that MO.
+ */
+export function getSessionAttachments(
+  session: Pick<CourseSessionRow, 'staffId' | 'dates'>,
+  attachments: readonly CourseAttachmentRecord[],
+): CourseAttachmentRecord[] {
+  const dateSet = new Set(session.dates);
+  return attachments.filter(
+    (att) => att.staffId === session.staffId && dateSet.has(att.courseDate),
+  );
+}
+
+export function getAttachmentTypeMeta(type: CourseAttachmentRecord['attachmentType']) {
+  if (type === 'letter') {
+    return {
+      label: 'Letter',
+      chipClass: 'border-[#B8CEF2] bg-[#DCE7F9] text-[#1E3A8A]',
+    };
+  }
+  if (type === 'certificate') {
+    return {
+      label: 'Cert',
+      chipClass: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#065F46]',
+    };
+  }
+  return {
+    label: 'File',
+    chipClass: 'border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E]',
+  };
+}
 
 const MS_PER_DAY = 86_400_000;
 

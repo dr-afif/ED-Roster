@@ -334,6 +334,71 @@ export type Database = {
           },
         ];
       };
+      mo_course_attachments: {
+        Row: {
+          attachment_type: string;
+          course_date: string;
+          created_at: string;
+          created_by: string | null;
+          drive_file_id: string | null;
+          drive_parent_id: string | null;
+          external_url: string;
+          file_name: string;
+          id: number;
+          mime_type: string | null;
+          sha256: string | null;
+          size_bytes: number | null;
+          source_type: string;
+          staff_id: number;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          attachment_type?: string;
+          course_date: string;
+          created_at?: string;
+          created_by?: string | null;
+          drive_file_id?: string | null;
+          drive_parent_id?: string | null;
+          external_url: string;
+          file_name: string;
+          id?: never;
+          mime_type?: string | null;
+          sha256?: string | null;
+          size_bytes?: number | null;
+          source_type?: string;
+          staff_id: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          attachment_type?: string;
+          course_date?: string;
+          created_at?: string;
+          created_by?: string | null;
+          drive_file_id?: string | null;
+          drive_parent_id?: string | null;
+          external_url?: string;
+          file_name?: string;
+          id?: never;
+          mime_type?: string | null;
+          sha256?: string | null;
+          size_bytes?: number | null;
+          source_type?: string;
+          staff_id?: number;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'mo_course_attachments_staff_id_fkey';
+            columns: ['staff_id'];
+            isOneToOne: false;
+            referencedRelation: 'staff_directory';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       mo_course_records: {
         Row: {
           attendance_role: string | null;

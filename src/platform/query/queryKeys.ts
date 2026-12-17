@@ -83,5 +83,7 @@ export const queryKeys = {
       [...queryKeys.courses.all, 'roster-days', year, scopeKey] as const,
     metadata: (year: string, scopeKey: string) =>
       [...queryKeys.courses.all, 'metadata', year, scopeKey] as const,
+    attachments: (year: string, scopeKey: string) =>
+      [...queryKeys.courses.all, 'attachments', year, scopeKey] as const,
   },
 } as const;

@@ -4,6 +4,9 @@ import { CourseRecordsSection } from '../CourseRecordsSection';
 
 const mockSaveMutateAsync = vi.fn().mockResolvedValue(undefined);
 const mockBatchSaveMutateAsync = vi.fn().mockResolvedValue(undefined);
+const mockUploadAttachmentMutateAsync = vi.fn().mockResolvedValue(undefined);
+const mockLinkAttachmentMutateAsync = vi.fn().mockResolvedValue(undefined);
+const mockDeleteAttachmentMutateAsync = vi.fn().mockResolvedValue(undefined);
 const mockShowToast = vi.fn();
 
 const mockAuthState = {
@@ -28,6 +31,20 @@ vi.mock('@/platform/auth', () => ({
 vi.mock('@/shared/ui', () => ({
   useToast: () => mockShowToast,
   SkeletonCardList: () => <div>Loading courses...</div>,
+  Modal: ({
+    isOpen,
+    children,
+    title,
+  }: {
+    isOpen: boolean;
+    children: React.ReactNode;
+    title: string;
+  }) =>
+    isOpen ? (
+      <div role="dialog" aria-label={title}>
+        {children}
+      </div>
+    ) : null,
 }));
 
 const mockHookReturn = {
@@ -96,6 +113,23 @@ const mockHookReturn = {
       },
     ],
   ]),
+  attachments: [
+    {
+      id: 99,
+      staffId: 2,
+      courseDate: '2026-04-12',
+      attachmentType: 'certificate' as const,
+      sourceType: 'link' as const,
+      fileName: 'Siti POCUS Cert',
+      mimeType: null,
+      sizeBytes: null,
+      driveFileId: null,
+      driveParentId: null,
+      externalUrl: 'https://example.com/cert.pdf',
+      sha256: null,
+      createdAt: '2026-04-13T00:00:00Z',
+    },
+  ],
   saveSessionDetailsMutation: {
     mutateAsync: mockSaveMutateAsync,
     isPending: false,
@@ -104,9 +138,22 @@ const mockHookReturn = {
     mutateAsync: mockBatchSaveMutateAsync,
     isPending: false,
   },
+  uploadAttachmentMutation: {
+    mutateAsync: mockUploadAttachmentMutateAsync,
+    isPending: false,
+  },
+  linkAttachmentMutation: {
+    mutateAsync: mockLinkAttachmentMutateAsync,
+    isPending: false,
+  },
+  deleteAttachmentMutation: {
+    mutateAsync: mockDeleteAttachmentMutateAsync,
+    isPending: false,
+  },
 };
 
 vi.mock('../useCourseRecords', () => ({
+  fetchCourseAttachmentPreviewBlob: vi.fn(),
   useCourseRecords: (
     _year: string,
     options: { canViewDepartment: boolean; userStaffId: number | null | undefined },
@@ -119,6 +166,7 @@ vi.mock('../useCourseRecords', () => ({
       effectiveCourseDays: mockHookReturn.effectiveCourseDays.filter(
         (d) => d.staffId === options.userStaffId,
       ),
+      attachments: mockHookReturn.attachments.filter((a) => a.staffId === options.userStaffId),
     };
   },
 }));
@@ -254,5 +302,47 @@ describe('CourseRecordsSection', () => {
     expect(
       screen.getAllByLabelText(/Course title for Owner on 2026-06-27/i).length,
     ).toBeGreaterThan(0);
+  });
+
+  it('opens attachments modal to link a Drive file and opens preview modal from attachment chip', async () => {
+    render(<CourseRecordsSection />);
+
+    // Click existing Cert chip for Siti to open Preview modal
+    const certChip = screen.getAllByTitle('Preview Siti POCUS Cert')[0];
+    expect(certChip).toBeDefined();
+    if (!certChip) return;
+    fireEvent.click(certChip);
+
+    expect(screen.getByRole('dialog', { name: 'Siti POCUS Cert' })).toBeInTheDocument();
+
+    // Open attachments manager for Owner on 2026-06-26
+    const manageBtn = screen.getAllByLabelText(/Manage attachments for Owner on 2026-06-26/i)[0];
+    expect(manageBtn).toBeDefined();
+    if (!manageBtn) return;
+    fireEvent.click(manageBtn);
+
+    const dialog = screen.getByRole('dialog', { name: 'Course Attachments' });
+    expect(dialog).toBeInTheDocument();
+
+    const linkTab = screen.getByRole('button', { name: /Link Drive File/i });
+    fireEvent.click(linkTab);
+
+    const urlInput = screen.getByPlaceholderText(/Paste Google Drive or document link/i);
+    fireEvent.change(urlInput, {
+      target: { value: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view' },
+    });
+
+    const attachLinkBtn = screen.getByRole('button', { name: /Attach Link/i });
+    fireEvent.click(attachLinkBtn);
+
+    await waitFor(() => {
+      expect(mockLinkAttachmentMutateAsync).toHaveBeenCalledWith({
+        staffId: 1,
+        courseDate: '2026-06-26',
+        attachmentType: 'certificate',
+        url: 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view',
+        fileName: undefined,
+      });
+    });
   });
 });

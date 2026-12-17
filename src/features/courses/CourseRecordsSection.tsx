@@ -4,9 +4,12 @@ import {
   Calendar,
   Check,
   Download,
+  FolderOpen,
   GraduationCap,
   Info,
   Loader2,
+  Paperclip,
+  Plus,
   RotateCcw,
   Save,
   Search,
@@ -18,8 +21,21 @@ import {
 import { Fragment, useMemo, useState } from 'react';
 import { isAdminPtpoUser, isEpUser, useAuthBoundary } from '@/platform/auth';
 import { SkeletonCardList, useToast } from '@/shared/ui';
-import { buildCourseCsv, buildMoCourseSummaries, groupCourseSessions } from './courseEngine';
-import type { CourseAttendanceRole, CourseScope, CourseSessionRow } from './types';
+import { CourseAttachmentPreviewModal, CourseAttachmentsModal } from './CourseAttachmentModals';
+import {
+  buildCourseCsv,
+  buildMoCourseSummaries,
+  COURSES_SHARED_DRIVE_FOLDER_URL,
+  getAttachmentTypeMeta,
+  getSessionAttachments,
+  groupCourseSessions,
+} from './courseEngine';
+import type {
+  CourseAttachmentRecord,
+  CourseAttendanceRole,
+  CourseScope,
+  CourseSessionRow,
+} from './types';
 import { useCourseRecords } from './useCourseRecords';
 
 interface DraftEdit {
@@ -139,6 +155,10 @@ export function CourseRecordsSection() {
   const [splitRunKeys, setSplitRunKeys] = useState<Set<string>>(() => new Set());
   const [draftEdits, setDraftEdits] = useState<Record<string, DraftEdit>>({});
   const [savingRowIds, setSavingRowIds] = useState<Record<string, boolean>>({});
+  const [activeAttachmentsSession, setActiveAttachmentsSession] = useState<CourseSessionRow | null>(
+    null,
+  );
+  const [previewAttachment, setPreviewAttachment] = useState<CourseAttachmentRecord | null>(null);
 
   const {
     isLoading,
@@ -147,8 +167,12 @@ export function CourseRecordsSection() {
     activeMoStaffList,
     effectiveCourseDays,
     metadataMap,
+    attachments,
     saveSessionDetailsMutation,
     batchSaveDetailsMutation,
+    uploadAttachmentMutation,
+    linkAttachmentMutation,
+    deleteAttachmentMutation,
   } = useCourseRecords(activeYear, {
     canViewDepartment,
     userStaffId: myStaffId,
@@ -540,6 +564,17 @@ export function CourseRecordsSection() {
               View Only
             </span>
           )}
+          {effectiveView === 'department' && (
+            <a
+              href={COURSES_SHARED_DRIVE_FOLDER_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-1 text-[11.5px] font-extrabold text-[#18181B] hover:bg-[#EFECE6] transition"
+            >
+              <FolderOpen className="w-3.5 h-3.5 text-[#0F766E]" />
+              <span>Drive Folder</span>
+            </a>
+          )}
           <button
             type="button"
             onClick={handleExportCsv}
@@ -835,9 +870,10 @@ export function CourseRecordsSection() {
                     {effectiveView === 'department' && (
                       <th className="py-2.5 px-3 w-[165px]">Medical Officer</th>
                     )}
-                    <th className="py-2.5 px-3 min-w-[210px]">Course Title</th>
+                    <th className="py-2.5 px-3 min-w-[200px]">Course Title</th>
                     <th className="py-2.5 px-3 w-[180px]">Role &amp; Type</th>
-                    <th className="py-2.5 px-3 min-w-[210px]">Comments (Venue / Organiser)</th>
+                    <th className="py-2.5 px-3 min-w-[190px]">Comments (Venue / Organiser)</th>
+                    <th className="py-2.5 px-3 w-[155px]">Files</th>
                     <th className="py-2.5 px-4 w-[135px] text-right">Status</th>
                   </tr>
                 </thead>
@@ -846,7 +882,7 @@ export function CourseRecordsSection() {
                     <Fragment key={group.monthKey}>
                       <tr className="bg-[#FAF8F5]/75">
                         <td
-                          colSpan={effectiveView === 'department' ? 6 : 5}
+                          colSpan={effectiveView === 'department' ? 7 : 6}
                           className="py-1.5 px-4 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-[#0F766E] border-y border-[#EFECE6]"
                         >
                           <div className="flex items-center justify-between">
@@ -1098,6 +1134,47 @@ export function CourseRecordsSection() {
                                   {session.comments || <span className="text-[#A8A29E]">—</span>}
                                 </div>
                               )}
+                            </td>
+
+                            {/* Attachments (Files) */}
+                            <td className="py-2 px-3 align-top">
+                              {(() => {
+                                const rowAtts = getSessionAttachments(session, attachments);
+                                return (
+                                  <div className="flex flex-wrap items-center gap-1">
+                                    {rowAtts.map((att) => {
+                                      const meta = getAttachmentTypeMeta(att.attachmentType);
+                                      return (
+                                        <button
+                                          key={att.id}
+                                          type="button"
+                                          onClick={() => setPreviewAttachment(att)}
+                                          title={`Preview ${att.fileName}`}
+                                          className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold transition hover:opacity-85 cursor-pointer ${meta.chipClass}`}
+                                        >
+                                          <Paperclip className="h-2.5 w-2.5" />
+                                          <span>{meta.label}</span>
+                                        </button>
+                                      );
+                                    })}
+                                    {editable ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => setActiveAttachmentsSession(session)}
+                                        aria-label={`Manage attachments for ${session.rosterName} on ${session.startDate}`}
+                                        className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2 py-0.5 text-[10px] font-extrabold text-[#57534E] hover:border-[#0F766E] hover:text-[#0F766E] cursor-pointer"
+                                      >
+                                        <Plus className="h-2.5 w-2.5" />
+                                        <span>{rowAtts.length === 0 ? 'Attach' : ''}</span>
+                                      </button>
+                                    ) : (
+                                      rowAtts.length === 0 && (
+                                        <span className="text-xs text-[#A8A29E]">—</span>
+                                      )
+                                    )}
+                                  </div>
+                                );
+                              })()}
                             </td>
 
                             {/* Status / Save Action */}
@@ -1378,6 +1455,41 @@ export function CourseRecordsSection() {
                         </div>
                       )}
 
+                      {(() => {
+                        const rowAtts = getSessionAttachments(session, attachments);
+                        if (!editable && rowAtts.length === 0) return null;
+                        return (
+                          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#EFECE6]">
+                            {rowAtts.map((att) => {
+                              const meta = getAttachmentTypeMeta(att.attachmentType);
+                              return (
+                                <button
+                                  key={att.id}
+                                  type="button"
+                                  onClick={() => setPreviewAttachment(att)}
+                                  className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-extrabold cursor-pointer ${meta.chipClass}`}
+                                >
+                                  <Paperclip className="h-2.5 w-2.5" />
+                                  <span>{meta.label}</span>
+                                </button>
+                              );
+                            })}
+                            {editable && (
+                              <button
+                                type="button"
+                                onClick={() => setActiveAttachmentsSession(session)}
+                                className="inline-flex items-center gap-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-0.5 text-[10px] font-extrabold text-[#0F766E] cursor-pointer"
+                              >
+                                <Plus className="h-2.5 w-2.5" />
+                                <span>
+                                  {rowAtts.length === 0 ? 'Attach File / Link' : 'Manage'}
+                                </span>
+                              </button>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {editable && (session.canSplit || session.isSplitFromMultiDay) && (
                         <button
                           type="button"
@@ -1400,6 +1512,33 @@ export function CourseRecordsSection() {
           </div>
         </>
       )}
+
+      {/* Attachments Manager Modal */}
+      <CourseAttachmentsModal
+        key={`att-${activeAttachmentsSession?.id ?? 'none'}`}
+        session={activeAttachmentsSession}
+        attachments={
+          activeAttachmentsSession
+            ? getSessionAttachments(activeAttachmentsSession, attachments)
+            : []
+        }
+        canEdit={activeAttachmentsSession ? canEditSession(activeAttachmentsSession) : false}
+        isUploading={uploadAttachmentMutation.isPending}
+        isLinking={linkAttachmentMutation.isPending}
+        isDeleting={deleteAttachmentMutation.isPending}
+        onClose={() => setActiveAttachmentsSession(null)}
+        onUpload={(params) => uploadAttachmentMutation.mutateAsync(params)}
+        onLink={(params) => linkAttachmentMutation.mutateAsync(params)}
+        onDelete={(att) => deleteAttachmentMutation.mutateAsync(att)}
+        onPreview={(att) => setPreviewAttachment(att)}
+      />
+
+      {/* In-App Document Preview Modal */}
+      <CourseAttachmentPreviewModal
+        key={`prev-${previewAttachment?.id ?? 'none'}`}
+        attachment={previewAttachment}
+        onClose={() => setPreviewAttachment(null)}
+      />
     </div>
   );
 }

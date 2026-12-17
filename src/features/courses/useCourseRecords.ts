@@ -2,8 +2,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { queryKeys } from '@/platform/query';
 import { supabase } from '@/platform/supabase';
-import { extractEffectiveCourseDays } from './courseEngine';
+import { extractEffectiveCourseDays, extractGoogleDriveFileId } from './courseEngine';
 import type {
+  CourseAttachmentRecord,
+  CourseAttachmentSource,
+  CourseAttachmentType,
   CourseAttendanceRole,
   CourseMetadataRecord,
   CourseScope,
@@ -11,6 +14,84 @@ import type {
   RawAmendmentCourseLine,
   RawPlannedCourseRow,
 } from './types';
+
+const MAX_ATTACHMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_ATTACHMENT_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+]);
+
+function normalizeAttachmentType(val: string | null | undefined): CourseAttachmentType {
+  if (val === 'letter' || val === 'certificate' || val === 'other') return val;
+  return 'other';
+}
+
+function normalizeAttachmentSource(val: string | null | undefined): CourseAttachmentSource {
+  if (val === 'upload' || val === 'link') return val;
+  return 'link';
+}
+
+async function fileToBase64(file: File): Promise<string> {
+  const buffer = await file.arrayBuffer();
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    const chunk = bytes.subarray(i, i + chunkSize);
+    binary += String.fromCharCode(...chunk);
+  }
+  return btoa(binary);
+}
+
+async function extractEdgeFunctionErrorMessage(err: unknown, fallback: string): Promise<string> {
+  let message = err instanceof Error ? err.message : fallback;
+  try {
+    const ctx = (err as { context?: Response }).context;
+    if (ctx && typeof ctx.json === 'function') {
+      const parsed = (await ctx.json()) as { error?: string };
+      if (parsed?.error) message = parsed.error;
+    }
+  } catch {
+    // Ignore JSON parse failures
+  }
+  return message;
+}
+
+export async function fetchCourseAttachmentPreviewBlob(attachmentId: number): Promise<Blob> {
+  const { data, error } = await supabase.functions.invoke<Blob>('manage-course-attachment', {
+    body: { action: 'preview', attachmentId },
+  });
+
+  if (error) {
+    throw new Error(
+      await extractEdgeFunctionErrorMessage(error, 'Failed to load attachment preview'),
+    );
+  }
+
+  if (data instanceof Blob) {
+    return data;
+  }
+
+  throw new Error('Preview endpoint returned an unexpected response format.');
+}
+
+export interface UploadCourseAttachmentInput {
+  staffId: number;
+  courseDate: string;
+  attachmentType: CourseAttachmentType;
+  file: File;
+  courseTitle?: string;
+}
+
+export interface LinkCourseAttachmentInput {
+  staffId: number;
+  courseDate: string;
+  attachmentType: CourseAttachmentType;
+  url: string;
+  fileName?: string;
+}
 
 function normalizeAttendanceRole(val: string | null | undefined): CourseAttendanceRole | null {
   if (val === 'ajk' || val === 'participant') return val;
@@ -319,6 +400,157 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
     },
   });
 
+  // 5. Fetch course attachments (uploads & external links)
+  const attachmentsQuery = useQuery({
+    queryKey: queryKeys.courses.attachments(year, scopeKey),
+    enabled: isScopeEnabled,
+    queryFn: async () => {
+      const yearStart = `${year}-01-01`;
+      const yearEnd = `${year}-12-31`;
+
+      let query = supabase
+        .from('mo_course_attachments')
+        .select(
+          'id, staff_id, course_date, attachment_type, source_type, file_name, mime_type, size_bytes, drive_file_id, drive_parent_id, external_url, sha256, created_at',
+        )
+        .gte('course_date', yearStart)
+        .lte('course_date', yearEnd)
+        .order('created_at', { ascending: false });
+
+      if (restrictToStaffId != null) {
+        query = query.eq('staff_id', restrictToStaffId);
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+
+      return (data ?? []).map((row): CourseAttachmentRecord => ({
+        id: row.id,
+        staffId: row.staff_id,
+        courseDate: row.course_date,
+        attachmentType: normalizeAttachmentType(row.attachment_type),
+        sourceType: normalizeAttachmentSource(row.source_type),
+        fileName: row.file_name,
+        mimeType: row.mime_type,
+        sizeBytes: row.size_bytes,
+        driveFileId: row.drive_file_id,
+        driveParentId: row.drive_parent_id,
+        externalUrl: row.external_url,
+        sha256: row.sha256,
+        createdAt: row.created_at,
+      }));
+    },
+    staleTime: 1000 * 60,
+  });
+
+  // Upload file to Google Drive (COURSES ATTENDED BY STAFF / MO / <staff_code - roster_name>)
+  const uploadAttachmentMutation = useMutation({
+    mutationFn: async (input: UploadCourseAttachmentInput) => {
+      if (!ALLOWED_ATTACHMENT_MIME_TYPES.has(input.file.type)) {
+        throw new Error('Only PDF, JPG, PNG, and WebP files are supported.');
+      }
+      if (input.file.size === 0 || input.file.size > MAX_ATTACHMENT_BYTES) {
+        throw new Error('File size must be between 1 byte and 10 MB.');
+      }
+
+      const fileBase64 = await fileToBase64(input.file);
+      const { data, error } = await supabase.functions.invoke<{
+        attachment: unknown;
+        driveFileId: string;
+      }>('manage-course-attachment', {
+        body: {
+          action: 'upload',
+          staffId: input.staffId,
+          courseDate: input.courseDate,
+          attachmentType: input.attachmentType,
+          fileName: input.file.name,
+          mimeType: input.file.type,
+          fileBase64,
+          courseTitle: input.courseTitle,
+        },
+      });
+
+      if (error) {
+        throw new Error(await extractEdgeFunctionErrorMessage(error, 'Upload failed'));
+      }
+      return data;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.courses.attachments(year, scopeKey),
+      });
+    },
+  });
+
+  // Attach an existing Google Drive or HTTPS document link
+  const linkAttachmentMutation = useMutation({
+    mutationFn: async (input: LinkCourseAttachmentInput) => {
+      const trimmedUrl = input.url.trim();
+      let parsedUrl: URL;
+      try {
+        parsedUrl = new URL(trimmedUrl);
+      } catch {
+        throw new Error('Please enter a valid URL starting with https://');
+      }
+      if (parsedUrl.protocol !== 'https:') {
+        throw new Error('Attachment link must start with https://');
+      }
+
+      const driveFileId = extractGoogleDriveFileId(trimmedUrl);
+      const fallbackLabel =
+        input.attachmentType === 'letter'
+          ? 'Invitation Letter (Drive Link)'
+          : input.attachmentType === 'certificate'
+            ? 'Course Certificate (Drive Link)'
+            : 'Course Attachment (Link)';
+
+      const displayName = (input.fileName?.trim() || fallbackLabel).slice(0, 255);
+
+      const { error } = await supabase.from('mo_course_attachments').insert({
+        staff_id: input.staffId,
+        course_date: input.courseDate,
+        attachment_type: input.attachmentType,
+        source_type: 'link',
+        file_name: displayName,
+        drive_file_id: driveFileId,
+        external_url: trimmedUrl,
+      });
+
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.courses.attachments(year, scopeKey),
+      });
+    },
+  });
+
+  // Delete an attachment (trashes Drive file if uploaded)
+  const deleteAttachmentMutation = useMutation({
+    mutationFn: async (attachment: Pick<CourseAttachmentRecord, 'id' | 'sourceType'>) => {
+      if (attachment.sourceType === 'upload') {
+        const { error } = await supabase.functions.invoke('manage-course-attachment', {
+          body: { action: 'delete', attachmentId: attachment.id },
+        });
+        if (error) {
+          throw new Error(await extractEdgeFunctionErrorMessage(error, 'Failed to delete file'));
+        }
+        return;
+      }
+
+      const { error } = await supabase
+        .from('mo_course_attachments')
+        .delete()
+        .eq('id', attachment.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.courses.attachments(year, scopeKey),
+      });
+    },
+  });
+
   const latestPublicationByPeriod = useMemo(() => {
     const map = new Map<number, string>();
     const bestVer = new Map<number, number>();
@@ -391,13 +623,17 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
   const isLoading =
     periodsAndPublicationsQuery.isLoading ||
     staffQuery.isLoading ||
-    (isScopeEnabled && (rosterCourseDaysQuery.isLoading || courseMetadataQuery.isLoading));
+    (isScopeEnabled &&
+      (rosterCourseDaysQuery.isLoading ||
+        courseMetadataQuery.isLoading ||
+        attachmentsQuery.isLoading));
 
   const queryError =
     periodsAndPublicationsQuery.error ||
     staffQuery.error ||
     rosterCourseDaysQuery.error ||
     courseMetadataQuery.error ||
+    attachmentsQuery.error ||
     null;
 
   return {
@@ -407,7 +643,11 @@ export function useCourseRecords(year: string, options: UseCourseRecordsOptions)
     activeMoStaffList,
     effectiveCourseDays,
     metadataMap,
+    attachments: attachmentsQuery.data ?? [],
     saveSessionDetailsMutation,
     batchSaveDetailsMutation,
+    uploadAttachmentMutation,
+    linkAttachmentMutation,
+    deleteAttachmentMutation,
   };
 }

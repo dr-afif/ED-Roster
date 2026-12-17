@@ -1,5 +1,23 @@
 export type CourseAttendanceRole = 'ajk' | 'participant';
 export type CourseScope = 'internal' | 'external';
+export type CourseAttachmentType = 'letter' | 'certificate' | 'other';
+export type CourseAttachmentSource = 'upload' | 'link';
+
+export interface CourseAttachmentRecord {
+  id: number;
+  staffId: number;
+  courseDate: string;
+  attachmentType: CourseAttachmentType;
+  sourceType: CourseAttachmentSource;
+  fileName: string;
+  mimeType: string | null;
+  sizeBytes: number | null;
+  driveFileId: string | null;
+  driveParentId: string | null;
+  externalUrl: string;
+  sha256: string | null;
+  createdAt: string;
+}
 
 export interface CourseStaffIdentity {
   id: number;

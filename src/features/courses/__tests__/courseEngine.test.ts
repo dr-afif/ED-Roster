@@ -3,6 +3,8 @@ import {
   buildCourseCsv,
   buildMoCourseSummaries,
   extractEffectiveCourseDays,
+  extractGoogleDriveFileId,
+  getSessionAttachments,
   groupCourseSessions,
   isCourseShiftCode,
 } from '../courseEngine';
@@ -240,5 +242,57 @@ describe('courseEngine', () => {
     expect(csv).toContain('\'=CMD(""test"")');
     expect(csv).toContain('"Hall A, Level 2"');
     expect(csv).toContain(',AJK,External,');
+  });
+
+  it('extracts Google Drive file IDs and matches session attachments across multi-day courses', () => {
+    expect(
+      extractGoogleDriveFileId(
+        'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing',
+      ),
+    ).toBe('1AbCdEfGhIjKlMnOpQrStUvWxYz');
+    expect(
+      extractGoogleDriveFileId('https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz'),
+    ).toBe('1AbCdEfGhIjKlMnOpQrStUvWxYz');
+    expect(
+      extractGoogleDriveFileId(
+        'https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/edit',
+      ),
+    ).toBe('1AbCdEfGhIjKlMnOpQrStUvWxYz');
+    expect(extractGoogleDriveFileId('https://example.com/file.pdf')).toBeNull();
+
+    const matched = getSessionAttachments({ staffId: 1, dates: ['2026-06-26', '2026-06-27'] }, [
+      {
+        id: 10,
+        staffId: 1,
+        courseDate: '2026-06-26',
+        attachmentType: 'certificate',
+        sourceType: 'upload',
+        fileName: 'cert.pdf',
+        mimeType: 'application/pdf',
+        sizeBytes: 1024,
+        driveFileId: 'drive1234567890',
+        driveParentId: 'parent1',
+        externalUrl: 'https://drive.google.com/file/d/drive1234567890/view',
+        sha256: null,
+        createdAt: '2026-06-26T00:00:00Z',
+      },
+      {
+        id: 11,
+        staffId: 2,
+        courseDate: '2026-06-26',
+        attachmentType: 'letter',
+        sourceType: 'link',
+        fileName: 'other.pdf',
+        mimeType: null,
+        sizeBytes: null,
+        driveFileId: null,
+        driveParentId: null,
+        externalUrl: 'https://example.com/other.pdf',
+        sha256: null,
+        createdAt: '2026-06-26T00:00:00Z',
+      },
+    ]);
+    expect(matched).toHaveLength(1);
+    expect(matched[0]?.id).toBe(10);
   });
 });
