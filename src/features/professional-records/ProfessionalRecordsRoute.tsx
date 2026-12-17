@@ -10,18 +10,25 @@ import {
   useRosterPeriodQuery,
 } from '@/features/rosters/data/rosterQueries';
 import { Modal, Skeleton, SkeletonCardList, stripShiftModifiers } from '@/shared/ui';
+import { CmeRecordsSection } from '../cme';
 import { CourseRecordsSection } from '../courses';
 import { PublicHolidayTrackerRoute } from '../public-holidays/PublicHolidayTrackerRoute';
 import { usePublicHolidayTracker } from '../public-holidays/usePublicHolidayTracker';
 
-type RecordsPane = 'ph' | 'courses' | 'tally';
+type RecordsPane = 'ph' | 'courses' | 'cme' | 'tally';
 
 export function ProfessionalRecordsRoute() {
   const { user } = useAuthBoundary();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawPane = searchParams.get('pane');
   const activePane: RecordsPane =
-    rawPane === 'tally' ? 'tally' : rawPane === 'courses' ? 'courses' : 'ph';
+    rawPane === 'tally'
+      ? 'tally'
+      : rawPane === 'courses'
+        ? 'courses'
+        : rawPane === 'cme'
+          ? 'cme'
+          : 'ph';
 
   const [isGoffLedgerOpen, setIsGoffLedgerOpen] = useState(false);
 
@@ -108,10 +115,10 @@ export function ProfessionalRecordsRoute() {
             Emergency Department Workforce
           </div>
           <h1 className="mt-0.5 text-2xl font-extrabold tracking-tight text-[#18181B]">
-            Records, Public Holidays &amp; Courses
+            Records, Courses &amp; CME
           </h1>
           <p className="mt-0.5 text-xs font-medium text-[#57534E]">
-            GHKA credits, MO course attendance logs, monthly duty tallies, and GOFF balances
+            GHKA credits, MO course attendance, CME timetable &amp; slides, and monthly duty tallies
           </p>
         </div>
         <Link
@@ -123,21 +130,23 @@ export function ProfessionalRecordsRoute() {
         </Link>
       </div>
 
-      {/* 3-Tab Sticky Sliding Pill Switch: PH & GHKA | Courses | My Tally */}
+      {/* 4-Tab Sticky Sliding Pill Switch: PH & GHKA | Courses | CME | My Tally */}
       <div className="sticky-subbar">
         <div
           role="tablist"
           aria-label="Records sections"
-          className="relative grid grid-cols-3 rounded-full bg-[#EAE4DA] p-[3px] select-none"
+          className="relative grid grid-cols-4 rounded-full bg-[#EAE4DA] p-[3px] select-none"
         >
           <div
             aria-hidden="true"
-            className={`pointer-events-none absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/3)] rounded-full bg-[#18181B] shadow-[0_3px_10px_rgba(0,0,0,0.16)] transition-transform duration-200 ${
+            className={`pointer-events-none absolute top-[3px] bottom-[3px] left-[3px] w-[calc((100%-6px)/4)] rounded-full bg-[#18181B] shadow-[0_3px_10px_rgba(0,0,0,0.16)] transition-transform duration-200 ${
               activePane === 'courses'
                 ? 'translate-x-full'
-                : activePane === 'tally'
+                : activePane === 'cme'
                   ? 'translate-x-[200%]'
-                  : 'translate-x-0'
+                  : activePane === 'tally'
+                    ? 'translate-x-[300%]'
+                    : 'translate-x-0'
             }`}
           />
           <button
@@ -145,7 +154,7 @@ export function ProfessionalRecordsRoute() {
             role="tab"
             aria-selected={activePane === 'ph'}
             onClick={() => setActivePane('ph')}
-            className={`relative z-10 inline-flex items-center justify-center gap-1.5 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+            className={`relative z-10 inline-flex items-center justify-center gap-1 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
               activePane === 'ph' ? 'text-white' : 'text-[#57534E]'
             }`}
           >
@@ -174,6 +183,17 @@ export function ProfessionalRecordsRoute() {
           <button
             type="button"
             role="tab"
+            aria-selected={activePane === 'cme'}
+            onClick={() => setActivePane('cme')}
+            className={`relative z-10 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+              activePane === 'cme' ? 'text-white' : 'text-[#57534E]'
+            }`}
+          >
+            CME
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={activePane === 'tally'}
             onClick={() => setActivePane('tally')}
             className={`relative z-10 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
@@ -191,7 +211,10 @@ export function ProfessionalRecordsRoute() {
       {/* TAB 2: COURSES */}
       {activePane === 'courses' && <CourseRecordsSection />}
 
-      {/* TAB 3: MY TALLY & BALANCES */}
+      {/* TAB 3: CME */}
+      {activePane === 'cme' && <CmeRecordsSection />}
+
+      {/* TAB 4: MY TALLY & BALANCES */}
       {activePane === 'tally' && (
         <div className="space-y-4">
           <div className="rounded-[26px] border border-[#E7E5E4] bg-white p-4 sm:p-5 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.07)]">
@@ -302,6 +325,24 @@ export function ProfessionalRecordsRoute() {
               </div>
               <span className="rounded-full border border-[#FDBA74] bg-[#FFEDD5] px-3 py-1 text-xs font-extrabold text-[#9A3412] shrink-0">
                 View Courses →
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActivePane('cme')}
+              className="flex w-full items-center justify-between gap-3 rounded-[20px] border border-[#E7E5E4] bg-white px-4 py-3.5 text-left shadow-2xs hover:border-[#0F766E] transition cursor-pointer"
+            >
+              <div>
+                <div className="text-[13.5px] font-extrabold text-[#18181B]">
+                  CME Presentation Timetable
+                </div>
+                <div className="text-xs font-semibold text-[#78716C]">
+                  View CME schedule, update presentation topics &amp; upload slides
+                </div>
+              </div>
+              <span className="rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 py-1 text-xs font-extrabold text-[#0F766E] shrink-0">
+                View CME →
               </span>
             </button>
           </div>

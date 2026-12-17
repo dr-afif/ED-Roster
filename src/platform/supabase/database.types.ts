@@ -126,6 +126,95 @@ export type Database = {
           },
         ];
       };
+      cme_sessions: {
+        Row: {
+          cme_title: string;
+          created_at: string;
+          created_by: string | null;
+          id: number;
+          notes: string;
+          presentation_date: string | null;
+          presenter_name: string;
+          proposed_month: number | null;
+          real_date: string | null;
+          schedule_year: number;
+          slide_drive_file_id: string | null;
+          slide_drive_parent_id: string | null;
+          slide_file_name: string | null;
+          slide_mime_type: string | null;
+          slide_sha256: string | null;
+          slide_size_bytes: number | null;
+          slide_source: string | null;
+          slide_uploaded_at: string | null;
+          slide_url: string | null;
+          source_system: string;
+          staff_id: number | null;
+          status: string;
+          updated_at: string;
+          updated_by: string | null;
+        };
+        Insert: {
+          cme_title?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: never;
+          notes?: string;
+          presentation_date?: string | null;
+          presenter_name: string;
+          proposed_month?: number | null;
+          real_date?: string | null;
+          schedule_year?: number;
+          slide_drive_file_id?: string | null;
+          slide_drive_parent_id?: string | null;
+          slide_file_name?: string | null;
+          slide_mime_type?: string | null;
+          slide_sha256?: string | null;
+          slide_size_bytes?: number | null;
+          slide_source?: string | null;
+          slide_uploaded_at?: string | null;
+          slide_url?: string | null;
+          source_system?: string;
+          staff_id?: number | null;
+          status?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Update: {
+          cme_title?: string;
+          created_at?: string;
+          created_by?: string | null;
+          id?: never;
+          notes?: string;
+          presentation_date?: string | null;
+          presenter_name?: string;
+          proposed_month?: number | null;
+          real_date?: string | null;
+          schedule_year?: number;
+          slide_drive_file_id?: string | null;
+          slide_drive_parent_id?: string | null;
+          slide_file_name?: string | null;
+          slide_mime_type?: string | null;
+          slide_sha256?: string | null;
+          slide_size_bytes?: number | null;
+          slide_source?: string | null;
+          slide_uploaded_at?: string | null;
+          slide_url?: string | null;
+          source_system?: string;
+          staff_id?: number | null;
+          status?: string;
+          updated_at?: string;
+          updated_by?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: 'cme_sessions_staff_id_fkey';
+            columns: ['staff_id'];
+            isOneToOne: false;
+            referencedRelation: 'staff_directory';
+            referencedColumns: ['id'];
+          },
+        ];
+      };
       document_records: {
         Row: {
           created_at: string;

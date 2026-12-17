@@ -86,4 +86,9 @@ export const queryKeys = {
     attachments: (year: string, scopeKey: string) =>
       [...queryKeys.courses.all, 'attachments', year, scopeKey] as const,
   },
+  cme: {
+    all: ['cme'] as const,
+    sessions: (year: string) => [...queryKeys.cme.all, 'sessions', year] as const,
+    driveSlides: () => [...queryKeys.cme.all, 'drive-slides'] as const,
+  },
 } as const;
