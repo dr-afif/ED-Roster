@@ -35,6 +35,7 @@ import {
 import { supabase, useSupabaseMetadata } from '@/platform/supabase';
 import { getSessionOrUpcomingRosterPath } from '@/shared/dates';
 import { SkeletonPageFallback, useAppUiState, usePwaInstall, useToast } from '@/shared/ui';
+import { APP_BUILD_TOOLTIP, APP_VERSION_LABEL } from '@/shared/version';
 
 const SIDEBAR_STORAGE_KEY = 'resq.ui.v1.sidebarCollapsed';
 
@@ -670,6 +671,18 @@ export function AppShell() {
         className="flex-1 min-w-0 max-w-full overflow-x-clip px-3.5 py-3 pb-24 focus:outline-none sm:px-6 sm:py-5 lg:px-[26px] lg:py-5 lg:pb-8"
       >
         <div className="mx-auto w-full min-w-0">
+          <div className="mb-2 flex items-center justify-end">
+            <Link
+              to="/about"
+              data-testid="app-version-badge"
+              title={APP_BUILD_TOOLTIP}
+              aria-label={`Application version ${APP_VERSION_LABEL}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white/85 px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-tight text-[#57534E] shadow-[0_1px_3px_rgba(28,25,23,0.04)] transition-colors hover:border-[#0F766E]/40 hover:bg-[#F0FDFA] hover:text-[#0F766E]"
+            >
+              <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-[#0F766E]" aria-hidden="true" />
+              <span>{APP_VERSION_LABEL}</span>
+            </Link>
+          </div>
           {isViewingAsOtherUser && user ? (
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-3.5 py-2 text-xs font-bold text-[#92400E] shadow-2xs">
               <span>

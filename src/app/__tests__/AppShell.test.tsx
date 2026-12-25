@@ -212,4 +212,27 @@ describe('AppShell & Placeholder Routes', () => {
     await user.click(expandButton);
     expect(desktopSidebar).toHaveClass('lg:w-[224px]');
   });
+
+  it('renders a version badge at the top of the page linking to App Info', async () => {
+    const user = userEvent.setup();
+    const router = createTestAppRouter(['/']);
+
+    render(
+      <App
+        runtimeBundle={SYNTHETIC_STAGING_BUNDLE}
+        router={router}
+        authState={TEST_OWNER_AUTH_STATE}
+      />,
+    );
+
+    const badge = screen.getByTestId('app-version-badge');
+    expect(badge).toBeInTheDocument();
+    expect(badge).toHaveTextContent(/^v\d+\.\d+\.\d+/);
+    expect(badge).toHaveAttribute('href', '/about');
+
+    await user.click(badge);
+    expect(
+      await screen.findByRole('heading', { level: 1, name: /App Info/i }, { timeout: 15000 }),
+    ).toBeInTheDocument();
+  });
 });

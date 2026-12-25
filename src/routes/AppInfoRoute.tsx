@@ -1,7 +1,6 @@
 import { Code2, Database, Globe, Info, ShieldCheck, UserCheck } from 'lucide-react';
 import { useSupabaseMetadata } from '@/platform/supabase';
-
-const APP_VERSION = '2.1.0';
+import { APP_BUILD_LABEL, APP_VERSION_LABEL } from '@/shared/version';
 
 export function AppInfoRoute() {
   const metadata = useSupabaseMetadata();
@@ -18,8 +17,8 @@ export function AppInfoRoute() {
     {
       icon: Info,
       label: 'Current Version',
-      value: `v${APP_VERSION}`,
-      detail: `Environment: ${metadata.isProduction ? 'Production' : metadata.appEnv}`,
+      value: APP_VERSION_LABEL,
+      detail: `Environment: ${metadata.isProduction ? 'Production' : metadata.appEnv}${APP_BUILD_LABEL ? ` · ${APP_BUILD_LABEL}` : ''}`,
     },
     {
       icon: Globe,
@@ -79,7 +78,7 @@ export function AppInfoRoute() {
             </div>
           </div>
           <span className="rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 py-1 text-xs font-extrabold text-[#0F766E]">
-            v{APP_VERSION}
+            {APP_VERSION_LABEL}
           </span>
         </div>
       </div>
