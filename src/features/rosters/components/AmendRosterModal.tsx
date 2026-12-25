@@ -189,9 +189,17 @@ export function AmendRosterModal({
       onSuccess?.();
       onClose();
     } catch (err) {
-      setSubmitError(
-        err instanceof Error ? err.message : 'Failed to submit amendment. Please try again.',
-      );
+      const errorMessage =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' &&
+              err !== null &&
+              'message' in err &&
+              typeof (err as { message?: unknown }).message === 'string' &&
+              (err as { message: string }).message.trim().length > 0
+            ? (err as { message: string }).message
+            : 'Failed to submit amendment. Please try again.';
+      setSubmitError(errorMessage);
     }
   };
 

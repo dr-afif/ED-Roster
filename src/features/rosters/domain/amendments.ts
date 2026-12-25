@@ -92,7 +92,7 @@ export function validateAbsenceOnly(params: {
     line: {
       staffId: params.staffId,
       dutyDate: params.dutyDate,
-      lineAction: 'absent' as AmendmentLineAction,
+      lineAction: 'absence' as AmendmentLineAction,
       fromShiftCode: params.fromShiftCode,
       toShiftCode: params.toShiftCode,
       notes: params.notes?.trim() || null,
@@ -151,7 +151,7 @@ export function validateAbsencePlusReplacement(params: {
   const absentLine: AmendmentLineItem = {
     staffId: params.absentStaffId,
     dutyDate: params.dutyDate,
-    lineAction: 'absent',
+    lineAction: 'absence',
     fromShiftCode: params.absentFromShiftCode,
     toShiftCode: params.absentToShiftCode,
     notes: params.notes?.trim() || `Absence covered by staff #${params.replacementStaffId}`,
@@ -160,7 +160,7 @@ export function validateAbsencePlusReplacement(params: {
   const replacementLine: AmendmentLineItem = {
     staffId: params.replacementStaffId,
     dutyDate: params.dutyDate,
-    lineAction: 'replace',
+    lineAction: 'replacement',
     fromShiftCode: params.replacementFromShiftCode,
     toShiftCode: params.replacementToShiftCode,
     notes: params.notes?.trim() || `Covering absence of staff #${params.absentStaffId}`,

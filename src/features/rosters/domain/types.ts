@@ -251,7 +251,7 @@ export type RosterPeriodShellDescriptor = {
 export type AmendmentCategory =
   'absence_only' | 'absence_plus_replacement' | 'shift_swap' | 'admin_correction' | 'reversal';
 
-export type AmendmentLineAction = 'absent' | 'replace' | 'swap' | 'modify' | 'compensate';
+export type AmendmentLineAction = 'absence' | 'replacement' | 'swap' | 'modify' | 'compensate';
 
 export type AmendmentLineItem = {
   readonly id?: number;

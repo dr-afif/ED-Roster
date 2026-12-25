@@ -23,7 +23,7 @@ const mockActiveEvents: AmendmentEvent[] = [
       {
         staffId: 1,
         dutyDate: '2027-01-12',
-        lineAction: 'absent',
+        lineAction: 'absence',
         fromShiftCode: 'AM',
         toShiftCode: 'MC',
         notes: 'MC day 1',
@@ -31,7 +31,7 @@ const mockActiveEvents: AmendmentEvent[] = [
       {
         staffId: 2,
         dutyDate: '2027-01-12',
-        lineAction: 'replace',
+        lineAction: 'replacement',
         fromShiftCode: 'OFF',
         toShiftCode: 'AM',
         notes: 'Covering Dr Afif',

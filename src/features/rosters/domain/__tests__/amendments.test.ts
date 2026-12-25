@@ -37,7 +37,7 @@ describe('Roster Amendments Domain Module', () => {
         {
           staffId: 101,
           dutyDate: '2027-01-15',
-          lineAction: 'absent',
+          lineAction: 'absence',
           fromShiftCode: 'AM',
           toShiftCode: 'MC',
           notes: 'Sick leave Day 1',
@@ -67,14 +67,14 @@ describe('Roster Amendments Domain Module', () => {
         {
           staffId: 101,
           dutyDate: '2027-01-15',
-          lineAction: 'absent',
+          lineAction: 'absence',
           fromShiftCode: 'AM',
           toShiftCode: 'EL',
         },
         {
           staffId: 102,
           dutyDate: '2027-01-15',
-          lineAction: 'replace',
+          lineAction: 'replacement',
           fromShiftCode: 'OFF',
           toShiftCode: 'AM',
         },
@@ -104,7 +104,7 @@ describe('Roster Amendments Domain Module', () => {
         {
           staffId: 101,
           dutyDate: '2027-01-15',
-          lineAction: 'absent',
+          lineAction: 'absence',
           fromShiftCode: 'AM',
           toShiftCode: 'MC',
         },
@@ -126,7 +126,7 @@ describe('Roster Amendments Domain Module', () => {
       reason: 'Sudden fever and respiratory symptoms',
     });
     expect(valid.isValid).toBe(true);
-    expect(valid.line?.lineAction).toBe('absent');
+    expect(valid.line?.lineAction).toBe('absence');
 
     const invalid = validateAbsenceOnly({
       staffId: 0,
