@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   calculateStaffGoffBalance,
+  computePeriodGoffPosition,
   detectOffDisplacementGoffAccruals,
   summarizeAllStaffGoffBalances,
 } from '../goff';
@@ -110,5 +111,88 @@ describe('Compensatory Rest (GOFF) Domain Module', () => {
     expect(firstAccrual?.staffId).toBe(101);
     expect(firstAccrual?.originalShiftCode).toBe('OFF');
     expect(firstAccrual?.newShiftCode).toBe('ON');
+  });
+
+  it('detects OFF displacement with modifiers (OFF (S) -> AM (X)) and MEDSB', () => {
+    const planned: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-15', shiftCode: 'OFF (S)' },
+      { staffId: 102, dutyDate: '2027-01-16', shiftCode: 'OFF' },
+    ];
+    const current: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-15', shiftCode: 'AM (X)' },
+      { staffId: 102, dutyDate: '2027-01-16', shiftCode: 'MEDSB' },
+    ];
+
+    const accruals = detectOffDisplacementGoffAccruals(planned, current, CANONICAL_SHIFT_SEMANTICS);
+    expect(accruals).toHaveLength(2);
+  });
+
+  it('computes period GOFF position including earned, used, adjustment, expired, and displacement accruals', () => {
+    const entries: GoffLedgerEntry[] = [
+      {
+        id: 1,
+        staffId: 101,
+        periodId: 1,
+        transactionType: 'opening_balance',
+        amount: 2,
+        reason: 'Opening',
+        effectiveDate: '2026-11-01',
+        createdAt: '2026-11-01T00:00:00Z',
+      },
+      {
+        id: 2,
+        staffId: 101,
+        periodId: 1,
+        transactionType: 'earned',
+        amount: 1,
+        reason: 'Nov accrual',
+        effectiveDate: '2026-11-15',
+        createdAt: '2026-11-15T00:00:00Z',
+      },
+      {
+        id: 3,
+        staffId: 101,
+        periodId: 2,
+        transactionType: 'adjustment',
+        amount: 1,
+        reason: 'Dec bonus',
+        effectiveDate: '2026-12-02',
+        createdAt: '2026-12-02T00:00:00Z',
+      },
+      {
+        id: 4,
+        staffId: 101,
+        periodId: 2,
+        transactionType: 'expired',
+        amount: 1,
+        reason: 'Expired credit',
+        effectiveDate: '2026-12-10',
+        createdAt: '2026-12-10T00:00:00Z',
+      },
+    ];
+
+    const breakdown = computePeriodGoffPosition({
+      staffId: 101,
+      entries,
+      periodId: 2,
+      periodStart: '2026-12-01',
+      periodEnd: '2026-12-31',
+      prevPeriodStart: '2026-11-01',
+      prevAutoCarryForward: 5, // Nov ledger rows already exist, so Nov ledger net (3) is carried
+      displacementEarns: 1,
+    });
+
+    expect(breakdown.baseline).toBe(3);
+    expect(breakdown.isManualBaseline).toBe(false);
+    expect(breakdown.ledgerEarned).toBe(1);
+    expect(breakdown.ledgerUsed).toBe(1);
+    expect(breakdown.displacementEarns).toBe(1);
+    expect(breakdown.position).toEqual({
+      staffId: 101,
+      openingBalance: 3,
+      earned: 2,
+      used: 1,
+      activeReservations: 0,
+    });
   });
 });

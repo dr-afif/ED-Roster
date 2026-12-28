@@ -1,3 +1,4 @@
+import { formatDateDmy } from '@/shared/dates';
 import { getShiftSemantic, normalizeShiftCode } from './semantics';
 import { evaluateStaffSequences } from './sequences';
 import { evaluateStaffing } from './staffing';
@@ -77,7 +78,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
 
   // Index all assignments by staffId and date
   const assignmentsByStaff = new Map<number, Map<string, Assignment>>();
-  const allAssignments = [...assignments, ...adjacentAssignments];
+  const allAssignments = [...adjacentAssignments, ...assignments];
 
   for (const a of allAssignments) {
     let staffMap = assignmentsByStaff.get(a.staffId);
@@ -86,8 +87,10 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
       assignmentsByStaff.set(a.staffId, staffMap);
     }
     staffMap.set(a.dutyDate, a);
+  }
 
-    // 1. Check for unknown shift codes
+  // 1. Check for unknown shift codes in current-period assignments only
+  for (const a of assignments) {
     const semantic = getShiftSemantic(a.shiftCode, configuration.semantics);
     if (semantic.semanticClass === 'unknown') {
       const staffName = peopleMap.get(a.staffId)?.rosterName ?? `Staff ${a.staffId}`;
@@ -98,7 +101,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
         staffId: a.staffId,
         staffName,
         date: a.dutyDate,
-        message: `${staffName} assigned unmapped shift code "${a.shiftCode}" on ${a.dutyDate}.`,
+        message: `${staffName} assigned unmapped shift code "${a.shiftCode}" on ${formatDateDmy(a.dutyDate)}.`,
         suggestion: 'Map this shift code in Shift Definitions or replace with a recognized code.',
       });
     }
@@ -161,6 +164,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
     };
     const openDeficits: DeficitTracker[] = [];
     const deficitByWeekIdx = new Map<number, DeficitTracker>();
+    let goffUsedForCompensation = 0;
 
     for (let idx = 0; idx < personWeekEvals.length; idx++) {
       const entry = personWeekEvals[idx];
@@ -178,13 +182,24 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
         openDeficits.push(tracker);
         deficitByWeekIdx.set(idx, tracker);
       } else {
-        let surplus = Math.max(0, offResult.actualOff - offResult.requiredOff) + goffCount;
-        while (surplus > 0 && openDeficits.length > 0) {
+        let surplusOff = Math.max(0, offResult.actualOff - offResult.requiredOff);
+        let remainingGoff = goffCount;
+        while ((surplusOff > 0 || remainingGoff > 0) && openDeficits.length > 0) {
           const head = openDeficits[0];
           if (!head) break;
-          const used = Math.min(surplus, head.remaining);
+          let used = 0;
+          if (surplusOff > 0) {
+            const fromOff = Math.min(surplusOff, head.remaining);
+            surplusOff -= fromOff;
+            used += fromOff;
+          }
+          if (used < head.remaining && remainingGoff > 0) {
+            const fromGoff = Math.min(remainingGoff, head.remaining - used);
+            remainingGoff -= fromGoff;
+            goffUsedForCompensation += fromGoff;
+            used += fromGoff;
+          }
           head.remaining -= used;
-          surplus -= used;
           if (!head.coveredByWeeks.includes(week.weekStart)) {
             head.coveredByWeeks.push(week.weekStart);
           }
@@ -196,8 +211,9 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
     }
 
     const uncompensatedOffDeficit = openDeficits.reduce((sum, d) => sum + d.remaining, 0);
-    if (uncompensatedOffDeficit > 0) {
-      deservedGoffByStaff.set(person.id, uncompensatedOffDeficit);
+    const totalDeservedGoff = uncompensatedOffDeficit + goffUsedForCompensation;
+    if (totalDeservedGoff > 0) {
+      deservedGoffByStaff.set(person.id, totalDeservedGoff);
     }
 
     for (let idx = 0; idx < personWeekEvals.length; idx++) {
@@ -220,7 +236,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
             staffId: person.id,
             staffName: person.rosterName,
             weekStart: week.weekStart,
-            message: `${person.rosterName}: Week ${week.weekStart} to ${week.weekEnd} short ${tracker.originalDeficit} OFF — replaced in later week (${tracker.coveredByWeeks.join(', ')}).`,
+            message: `${person.rosterName}: Week ${formatDateDmy(week.weekStart)} to ${formatDateDmy(week.weekEnd)} short ${tracker.originalDeficit} OFF — replaced in later week (${tracker.coveredByWeeks.map(formatDateDmy).join(', ')}).`,
             suggestion:
               'Weekly OFF deficit was compensated by surplus OFF/GOFF in a subsequent week.',
           });
@@ -230,7 +246,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
             : offResult.requiredOff - offResult.actualOff;
           const partialNote =
             tracker && tracker.coveredByWeeks.length > 0
-              ? ` (${tracker.originalDeficit - uncompensated} replaced in ${tracker.coveredByWeeks.join(', ')}; ${uncompensated} still owed)`
+              ? ` (${tracker.originalDeficit - uncompensated} replaced in ${tracker.coveredByWeeks.map(formatDateDmy).join(', ')}; ${uncompensated} still owed)`
               : '';
           issues.push({
             id: `missing-off-${person.id}-${week.weekStart}`,
@@ -239,7 +255,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
             staffId: person.id,
             staffName: person.rosterName,
             weekStart: week.weekStart,
-            message: `${person.rosterName}: Missing weekly OFF for week ${week.weekStart} to ${week.weekEnd}. Entitled to ${reqStr}${nightNote}, but has ${offResult.actualOff}.${partialNote}`,
+            message: `${person.rosterName}: Missing weekly OFF for week ${formatDateDmy(week.weekStart)} to ${formatDateDmy(week.weekEnd)}. Entitled to ${reqStr}${nightNote}, but has ${offResult.actualOff}.${partialNote}`,
             suggestion: `Assign ${uncompensated} additional normal OFF(s) this week, replace in a later week, or carry forward as +${uncompensated} GOFF next month.`,
           });
         }
@@ -251,7 +267,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
           staffId: person.id,
           staffName: person.rosterName,
           weekStart: week.weekStart,
-          message: `${person.rosterName}: Week ${week.weekStart} overlaps adjacent month boundary and is provisional.`,
+          message: `${person.rosterName}: Week ${formatDateDmy(week.weekStart)} overlaps adjacent month boundary and is provisional.`,
           suggestion:
             'Ensure adjacent month roster assignments are loaded for full compliance verification.',
         });
@@ -273,6 +289,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
         orderedEntries,
         configuration.maxConsecutiveDays,
         configuration.semantics,
+        { startDate: period.periodStart, endDate: period.periodEnd },
       );
 
       sequenceResults.push(seqResult);
@@ -280,18 +297,18 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
     }
   }
 
-  // 3. Evaluate Staffing Coverage Thresholds (exclude OH Non-Clinical; treat OH Clinical 'OH' as AM)
+  // 3. Evaluate Staffing Coverage Thresholds (exclude OH Non-Clinical; treat OH Clinical 'OH' as AM; exclude 'OH' for shift-mode MOs)
   const workModeByStaffId = new Map(people.map((p) => [p.id, getMoWorkMode(p.staffGroup)]));
   const clinicalAssignments: Assignment[] = [];
   for (const a of assignments) {
     const mode = workModeByStaffId.get(a.staffId) ?? 'shift';
     if (mode === 'oh_non_clinical') continue;
-    if (mode === 'oh_clinical') {
-      const { base } = normalizeShiftCode(a.shiftCode);
-      if (base === 'OH') {
+    const { base } = normalizeShiftCode(a.shiftCode);
+    if (base === 'OH') {
+      if (mode === 'oh_clinical') {
         clinicalAssignments.push({ ...a, shiftCode: 'AM' });
-        continue;
       }
+      continue;
     }
     clinicalAssignments.push(a);
   }
@@ -343,7 +360,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
         severity: 'error',
         staffId: person.id,
         staffName: person.rosterName,
-        message: `${person.rosterName} has negative projected GOFF balance (${projectedBalance}). Available: ${availableBalance}, Draft GOFFs assigned: ${draftUses}.`,
+        message: `${person.rosterName} has negative projected GOFF balance (${projectedBalance}). Available: ${availableBalance}${pendingEarns > 0 ? `, Earned this period: +${pendingEarns}` : ''}, GOFFs assigned: ${draftUses}.`,
         suggestion: 'Replace unearned GOFF assignment with standard OFF or leave.',
       });
     }

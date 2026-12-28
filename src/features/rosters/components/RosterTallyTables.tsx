@@ -11,11 +11,14 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { type SharedTallyThresholds, useAppUiState } from '@/shared/ui';
+import { getDayType } from '../domain/staffing';
 import {
   getMoWorkMode,
   isStaffInServiceOnDate,
   type Assignment,
+  type PublicHolidayEntry,
   type StaffRosterIdentity,
+  type StaffingThreshold,
 } from '../domain/types';
 
 export type TallyThresholds = SharedTallyThresholds;
@@ -43,6 +46,8 @@ interface RosterTallyTablesProps {
   onSaveGoffBaseline?: (staffId: number, amount: number) => void;
   isSavingGoffBaseline?: boolean;
   syncedThresholds?: SharedTallyThresholds;
+  staffingThresholds?: readonly StaffingThreshold[];
+  holidays?: readonly PublicHolidayEntry[];
   onSaveThresholds?: (next: SharedTallyThresholds) => void | Promise<void>;
   isSavingThresholds?: boolean;
 }
@@ -74,6 +79,8 @@ export function RosterTallyTables({
   onSaveGoffBaseline,
   isSavingGoffBaseline = false,
   syncedThresholds,
+  staffingThresholds,
+  holidays,
   onSaveThresholds,
   isSavingThresholds = false,
 }: RosterTallyTablesProps) {
@@ -96,6 +103,27 @@ export function RosterTallyTables({
   }
 
   const thresholds = isDirty ? draftThresholds : effectiveStoredThresholds;
+
+  const getDayBucketThreshold = (date: string, bucket: 'am' | 'pm' | 'night') => {
+    if (!isDirty && staffingThresholds && staffingThresholds.length > 0) {
+      const dayType = getDayType(date, holidays);
+      const match = staffingThresholds.find(
+        (t) => t.dayType === dayType && t.shiftBucket === bucket,
+      );
+      if (match) {
+        return {
+          min: match.minStaff,
+          max: Math.max(match.minStaff, match.targetStaff),
+        };
+      }
+    }
+    if (bucket === 'am') return { min: thresholds.amMin, max: thresholds.amMin };
+    if (bucket === 'pm') return { min: thresholds.pmMin, max: thresholds.pmMin };
+    return {
+      min: thresholds.nightMin,
+      max: Math.max(thresholds.nightMin, thresholds.nightMax),
+    };
+  };
 
   const dailyTally = new Map<
     string,
@@ -428,7 +456,8 @@ export function RosterTallyTables({
                 </td>
                 {periodDates.map((date) => {
                   const count = dailyTally.get(date)?.am ?? 0;
-                  const isBelow = count < thresholds.amMin;
+                  const amMin = getDayBucketThreshold(date, 'am').min;
+                  const isBelow = count < amMin;
                   const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
                   return (
                     <td
@@ -436,7 +465,7 @@ export function RosterTallyTables({
                       className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
                         isBelow ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
                       } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
-                      title={isBelow ? `Alert: Below AM minimum of ${thresholds.amMin}` : undefined}
+                      title={isBelow ? `Alert: Below AM minimum of ${amMin}` : undefined}
                     >
                       {count}
                       {isBelow ? '⚠' : ''}
@@ -453,7 +482,8 @@ export function RosterTallyTables({
                 </td>
                 {periodDates.map((date) => {
                   const count = dailyTally.get(date)?.pm ?? 0;
-                  const isBelow = count < thresholds.pmMin;
+                  const pmMin = getDayBucketThreshold(date, 'pm').min;
+                  const isBelow = count < pmMin;
                   const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
                   return (
                     <td
@@ -461,7 +491,7 @@ export function RosterTallyTables({
                       className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
                         isBelow ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
                       } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
-                      title={isBelow ? `Alert: Below PM minimum of ${thresholds.pmMin}` : undefined}
+                      title={isBelow ? `Alert: Below PM minimum of ${pmMin}` : undefined}
                     >
                       {count}
                       {isBelow ? '⚠' : ''}
@@ -480,8 +510,9 @@ export function RosterTallyTables({
                 </td>
                 {periodDates.map((date) => {
                   const count = dailyTally.get(date)?.night ?? 0;
-                  const isBelow = count < thresholds.nightMin;
-                  const isAbove = count > thresholds.nightMax;
+                  const nightLim = getDayBucketThreshold(date, 'night');
+                  const isBelow = count < nightLim.min;
+                  const isAbove = count > nightLim.max;
                   const isAlert = isBelow || isAbove;
                   const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
                   return (
@@ -492,9 +523,9 @@ export function RosterTallyTables({
                       } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
                       title={
                         isBelow
-                          ? `Alert: Below Night minimum of ${thresholds.nightMin}`
+                          ? `Alert: Below Night minimum of ${nightLim.min}`
                           : isAbove
-                            ? `Alert: Exceeds Night maximum of ${thresholds.nightMax}`
+                            ? `Alert: Exceeds Night maximum of ${nightLim.max}`
                             : undefined
                       }
                     >

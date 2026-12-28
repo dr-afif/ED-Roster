@@ -19,7 +19,6 @@ import {
   writeSessionRosterPeriod,
 } from '@/shared/dates';
 import {
-  DEFAULT_TALLY_THRESHOLDS,
   getShiftToneClasses,
   MonthYearWheelModal,
   type SharedTallyThresholds,
@@ -67,14 +66,24 @@ import {
   useSubmitAmendmentMutation,
   useUpdateRosterPeriodMemoMutation,
   useUpdateRuleVersionMutation,
+  useUpdateStaffingThresholdsMutation,
   useUpsertDraftAssignmentMutation,
   useUpsertEpAssignmentMutation,
   useUpsertGoffOpeningBalanceMutation,
 } from '../data/rosterQueries';
 import { computeCurrentAssignments } from '../domain/amendments';
-import { detectOffDisplacementGoffAccruals } from '../domain/goff';
+import {
+  computePeriodGoffPosition,
+  detectOffDisplacementGoffAccruals,
+  type PeriodGoffBreakdown,
+} from '../domain/goff';
 import { enrichSparseRosterForDisplay } from '../domain/prototypeFallback';
 import { evaluateRosterRules, getDatesInRange } from '../domain/rulesEngine';
+import {
+  buildStaffingThresholdInputsFromTally,
+  deriveTallyThresholds,
+  reconcileStaffingThresholds,
+} from '../domain/thresholds';
 import {
   sortStaffByWorkMode,
   type Assignment,
@@ -83,6 +92,7 @@ import {
   type RosterOperationalViewMode,
   type RosterPeriod,
   type StaffRosterIdentity,
+  type StaffingThreshold,
   isStaffInServiceDuringPeriod,
   isStaffInServiceOnDate,
   type VersionedRuleConfiguration,
@@ -280,39 +290,26 @@ export function RosterPeriodRoute() {
   const submitAmendmentMutation = useSubmitAmendmentMutation(periodId);
   const updateMemoMutation = useUpdateRosterPeriodMemoMutation(periodId, periodMeta);
   const updateRuleVersionMutation = useUpdateRuleVersionMutation();
+  const updateStaffingThresholdsMutation = useUpdateStaffingThresholdsMutation(
+    ruleVersionRow?.id ?? 1,
+  );
   const upsertGoffBaselineMutation = useUpsertGoffOpeningBalanceMutation(periodId, periodMeta);
 
-  const syncedTallyThresholds = useMemo<SharedTallyThresholds | undefined>(() => {
+  const mappedThresholdsRows = useMemo<StaffingThreshold[]>(
+    () =>
+      thresholdsRows.map((t: StaffingThresholdRow) => ({
+        dayType: t.day_type as 'weekday' | 'weekend' | 'holiday',
+        shiftBucket: t.shift_bucket as 'am' | 'pm' | 'night' | 'total',
+        minStaff: t.min_staff,
+        targetStaff: t.target_staff,
+      })),
+    [thresholdsRows],
+  );
+
+  const syncedTallyThresholds = useMemo<SharedTallyThresholds>(() => {
     const rawConfig = (ruleVersionRow?.config as Record<string, unknown> | undefined) ?? {};
-    const rawTally = rawConfig.tally_thresholds as Record<string, unknown> | undefined;
-    if (!rawTally || typeof rawTally !== 'object') return undefined;
-    const keys: Array<keyof SharedTallyThresholds> = [
-      'amMin',
-      'pmMin',
-      'nightMin',
-      'nightMax',
-      'totalLeaveMax',
-    ];
-    const hasAnyFinite = keys.some((k) => Number.isFinite(Number(rawTally[k])));
-    if (!hasAnyFinite) return undefined;
-    return {
-      amMin: Number.isFinite(Number(rawTally.amMin))
-        ? Math.max(0, Number(rawTally.amMin))
-        : DEFAULT_TALLY_THRESHOLDS.amMin,
-      pmMin: Number.isFinite(Number(rawTally.pmMin))
-        ? Math.max(0, Number(rawTally.pmMin))
-        : DEFAULT_TALLY_THRESHOLDS.pmMin,
-      nightMin: Number.isFinite(Number(rawTally.nightMin))
-        ? Math.max(0, Number(rawTally.nightMin))
-        : DEFAULT_TALLY_THRESHOLDS.nightMin,
-      nightMax: Number.isFinite(Number(rawTally.nightMax))
-        ? Math.max(0, Number(rawTally.nightMax))
-        : DEFAULT_TALLY_THRESHOLDS.nightMax,
-      totalLeaveMax: Number.isFinite(Number(rawTally.totalLeaveMax))
-        ? Math.max(0, Number(rawTally.totalLeaveMax))
-        : DEFAULT_TALLY_THRESHOLDS.totalLeaveMax,
-    };
-  }, [ruleVersionRow]);
+    return deriveTallyThresholds(mappedThresholdsRows, rawConfig);
+  }, [ruleVersionRow, mappedThresholdsRows]);
 
   // Admin monthly memo local draft state
   const serverMemo = periodRow?.admin_memo ?? '';
@@ -551,12 +548,7 @@ export function RosterPeriodRoute() {
       requestMonthlyLimit: Number(rawConfig.request_monthly_limit ?? 10),
       requestWeekendLimit: Number(rawConfig.request_weekend_limit ?? 4),
       minRestHoursAfterNight: Number(rawConfig.min_rest_hours_after_night ?? 24),
-      staffingThresholds: thresholdsRows.map((t: StaffingThresholdRow) => ({
-        dayType: t.day_type as 'weekday' | 'weekend' | 'holiday',
-        shiftBucket: t.shift_bucket as 'am' | 'pm' | 'night' | 'total',
-        minStaff: t.min_staff,
-        targetStaff: t.target_staff,
-      })),
+      staffingThresholds: reconcileStaffingThresholds(mappedThresholdsRows, rawConfig),
       semantics: shiftSemanticsRows.map((s: ShiftSemanticRow) => ({
         shiftCode: s.shift_code,
         semanticClass: s.semantic_class as 'worked' | 'transparent' | 'reset' | 'unknown',
@@ -565,7 +557,7 @@ export function RosterPeriodRoute() {
         displacesOffEarnsGoff: s.displaces_off_earns_goff,
       })),
     };
-  }, [ruleVersionRow, thresholdsRows, shiftSemanticsRows]);
+  }, [ruleVersionRow, mappedThresholdsRows, shiftSemanticsRows]);
 
   const domainPeriod: RosterPeriod = useMemo(() => {
     return {
@@ -609,61 +601,39 @@ export function RosterPeriodRoute() {
       configuration: ruleConfig,
     });
     for (const proj of prevEval.goffProjections) {
-      if (proj.pendingEarns > 0) {
-        map.set(proj.staffId, proj.pendingEarns);
+      const netCarry = Math.max(0, proj.pendingEarns - proj.draftUses);
+      if (netCarry > 0) {
+        map.set(proj.staffId, netCarry);
       }
     }
     return map;
   }, [prevPeriodRoster, moStaffList, publicHolidays, ruleConfig]);
 
-  // Manual GOFF opening_balance overrides stored in goff_ledger for this period
-  const manualGoffBaselineByStaff = useMemo(() => {
-    const map = new Map<number, number>();
-    const targetStart = `${yyyy}-${mm}-01`;
-    for (const entry of goffLedgerEntries) {
-      if (entry.transactionType !== 'opening_balance') continue;
-      const matchesPeriod =
-        (periodRow?.id != null && entry.periodId === periodRow.id) ||
-        entry.effectiveDate === targetStart;
-      if (matchesPeriod) {
-        map.set(entry.staffId, entry.amount);
+  const evaluatedStaffList = enrichedDisplay.staffList;
+
+  const tableAssignments = useMemo(() => {
+    if (Object.keys(pendingFastEdits).length === 0) return enrichedDisplay.assignments;
+    const map = new Map<string, Assignment>();
+    for (const a of enrichedDisplay.assignments) {
+      map.set(`${a.staffId}:${a.dutyDate}`, a);
+    }
+    for (const [key, code] of Object.entries(pendingFastEdits)) {
+      if (code === '') {
+        map.delete(key);
+      } else {
+        const [sidStr, dStr] = key.split(':');
+        const staffId = Number(sidStr);
+        const existing = map.get(key);
+        map.set(key, {
+          staffId,
+          dutyDate: dStr ?? '',
+          shiftCode: code,
+          note: existing?.note,
+        });
       }
     }
-    return map;
-  }, [goffLedgerEntries, periodRow, yyyy, mm]);
-
-  const effectiveGoffLedger = useMemo(() => {
-    return moStaffList.map((s) => {
-      const manual = manualGoffBaselineByStaff.get(s.id);
-      const autoBase = prevDeservedGoffByStaff.get(s.id) ?? 0;
-      return {
-        staffId: s.id,
-        openingBalance: manual !== undefined ? manual : autoBase,
-        earned: 0,
-        used: 0,
-        activeReservations: 0,
-      };
-    });
-  }, [moStaffList, manualGoffBaselineByStaff, prevDeservedGoffByStaff]);
-
-  const rulesOutput = useMemo(() => {
-    if (moStaffList.length === 0) return null;
-    return evaluateRosterRules({
-      period: domainPeriod,
-      people: moStaffList,
-      assignments: activeAssignments,
-      holidays: publicHolidays as PublicHolidayEntry[],
-      configuration: ruleConfig,
-      ledger: effectiveGoffLedger,
-    });
-  }, [
-    domainPeriod,
-    moStaffList,
-    activeAssignments,
-    publicHolidays,
-    ruleConfig,
-    effectiveGoffLedger,
-  ]);
+    return Array.from(map.values());
+  }, [enrichedDisplay.assignments, pendingFastEdits]);
 
   const accruedGoffCandidates = useMemo(() => {
     return detectOffDisplacementGoffAccruals(
@@ -673,37 +643,90 @@ export function RosterPeriodRoute() {
     );
   }, [plannedAssignments, currentAssignments, ruleConfig.semantics]);
 
-  const goffByStaff = useMemo(() => {
-    const map = new Map<number, MemberGoffSummary>();
-    const projMap = new Map((rulesOutput?.goffProjections ?? []).map((p) => [p.staffId, p]));
+  const goffBreakdownsByStaff = useMemo(() => {
     const displacementByStaff = new Map<number, number>();
     for (const c of accruedGoffCandidates) {
       displacementByStaff.set(c.staffId, (displacementByStaff.get(c.staffId) ?? 0) + 1);
     }
-    for (const staff of moStaffList) {
-      const manual = manualGoffBaselineByStaff.get(staff.id);
-      const autoBaseline = prevDeservedGoffByStaff.get(staff.id) ?? 0;
-      const baseline = manual !== undefined ? manual : autoBaseline;
-      const proj = projMap.get(staff.id);
-      const earnedThisMonth = (proj?.pendingEarns ?? 0) + (displacementByStaff.get(staff.id) ?? 0);
-      const usedThisMonth = proj?.draftUses ?? 0;
-      map.set(staff.id, {
-        baseline,
-        autoBaseline,
-        isManualBaseline: manual !== undefined,
-        earnedThisMonth,
-        usedThisMonth,
-        balance: baseline + earnedThisMonth - usedThisMonth,
-      });
+
+    const map = new Map<number, PeriodGoffBreakdown>();
+    for (const staff of evaluatedStaffList) {
+      map.set(
+        staff.id,
+        computePeriodGoffPosition({
+          staffId: staff.id,
+          entries: goffLedgerEntries,
+          periodId: periodRow?.id,
+          periodStart: domainPeriod.periodStart,
+          periodEnd: domainPeriod.periodEnd,
+          prevPeriodStart: prevPeriodRoster?.periodStart || undefined,
+          prevAutoCarryForward: prevDeservedGoffByStaff.get(staff.id) ?? 0,
+          displacementEarns: displacementByStaff.get(staff.id) ?? 0,
+        }),
+      );
     }
     return map;
   }, [
-    moStaffList,
-    rulesOutput?.goffProjections,
-    accruedGoffCandidates,
-    manualGoffBaselineByStaff,
+    evaluatedStaffList,
+    goffLedgerEntries,
+    periodRow?.id,
+    domainPeriod.periodStart,
+    domainPeriod.periodEnd,
+    prevPeriodRoster?.periodStart,
     prevDeservedGoffByStaff,
+    accruedGoffCandidates,
   ]);
+
+  const effectiveGoffLedger = useMemo(
+    () => Array.from(goffBreakdownsByStaff.values()).map((b) => b.position),
+    [goffBreakdownsByStaff],
+  );
+
+  const rulesOutput = useMemo(() => {
+    if (evaluatedStaffList.length === 0) return null;
+    return evaluateRosterRules({
+      period: domainPeriod,
+      people: evaluatedStaffList,
+      assignments: tableAssignments,
+      adjacentAssignments: prevPeriodRoster?.assignments ?? [],
+      holidays: publicHolidays as PublicHolidayEntry[],
+      configuration: ruleConfig,
+      ledger: effectiveGoffLedger,
+    });
+  }, [
+    domainPeriod,
+    evaluatedStaffList,
+    tableAssignments,
+    prevPeriodRoster?.assignments,
+    publicHolidays,
+    ruleConfig,
+    effectiveGoffLedger,
+  ]);
+
+  const goffByStaff = useMemo(() => {
+    const map = new Map<number, MemberGoffSummary>();
+    const projMap = new Map((rulesOutput?.goffProjections ?? []).map((p) => [p.staffId, p]));
+    for (const staff of evaluatedStaffList) {
+      const breakdown = goffBreakdownsByStaff.get(staff.id);
+      const baseline = breakdown?.baseline ?? prevDeservedGoffByStaff.get(staff.id) ?? 0;
+      const autoBaseline = breakdown?.autoBaseline ?? prevDeservedGoffByStaff.get(staff.id) ?? 0;
+      const proj = projMap.get(staff.id);
+      const earnedThisMonth =
+        (proj?.pendingEarns ?? 0) +
+        (breakdown?.ledgerEarned ?? 0) +
+        (breakdown?.displacementEarns ?? 0);
+      const usedThisMonth = (proj?.draftUses ?? 0) + (breakdown?.ledgerUsed ?? 0);
+      map.set(staff.id, {
+        baseline,
+        autoBaseline,
+        isManualBaseline: breakdown?.isManualBaseline ?? false,
+        earnedThisMonth,
+        usedThisMonth,
+        balance: proj ? proj.projectedBalance : baseline + earnedThisMonth - usedThisMonth,
+      });
+    }
+    return map;
+  }, [evaluatedStaffList, goffBreakdownsByStaff, rulesOutput?.goffProjections, prevDeservedGoffByStaff]);
 
   const handleSaveError = useCallback(
     (err: unknown) => {
@@ -876,30 +899,6 @@ export function RosterPeriodRoute() {
   }, [rosterEditMode, fastAnchor, fastFocus, enrichedDisplay.staffList, periodDates]);
 
   const dirtyCellKeys = useMemo(() => new Set(Object.keys(pendingFastEdits)), [pendingFastEdits]);
-
-  const tableAssignments = useMemo(() => {
-    if (Object.keys(pendingFastEdits).length === 0) return enrichedDisplay.assignments;
-    const map = new Map<string, Assignment>();
-    for (const a of enrichedDisplay.assignments) {
-      map.set(`${a.staffId}:${a.dutyDate}`, a);
-    }
-    for (const [key, code] of Object.entries(pendingFastEdits)) {
-      if (code === '') {
-        map.delete(key);
-      } else {
-        const [sidStr, dStr] = key.split(':');
-        const staffId = Number(sidStr);
-        const existing = map.get(key);
-        map.set(key, {
-          staffId,
-          dutyDate: dStr ?? '',
-          shiftCode: code,
-          note: existing?.note,
-        });
-      }
-    }
-    return Array.from(map.values());
-  }, [enrichedDisplay.assignments, pendingFastEdits]);
 
   const stageFastEditForKeys = useCallback((keys: Iterable<string>, shiftCode: string) => {
     setPendingFastEdits((prev) => {
@@ -1909,13 +1908,20 @@ export function RosterPeriodRoute() {
                 goffByStaff={goffByStaff}
                 previousMonthLabel={previousMonthLabel}
                 syncedThresholds={syncedTallyThresholds}
-                isSavingThresholds={updateRuleVersionMutation.isPending}
+                staffingThresholds={ruleConfig.staffingThresholds}
+                holidays={publicHolidays as PublicHolidayEntry[]}
+                isSavingThresholds={
+                  updateRuleVersionMutation.isPending || updateStaffingThresholdsMutation.isPending
+                }
                 onSaveThresholds={
                   isOwner && ruleVersionRow
                     ? async (next) => {
                         try {
                           const existingConfig =
                             (ruleVersionRow.config as Record<string, unknown>) ?? {};
+                          await updateStaffingThresholdsMutation.mutateAsync(
+                            buildStaffingThresholdInputsFromTally(next, thresholdsRows),
+                          );
                           await updateRuleVersionMutation.mutateAsync({
                             id: ruleVersionRow.id,
                             effectiveFrom: ruleVersionRow.effective_from,
@@ -1924,9 +1930,9 @@ export function RosterPeriodRoute() {
                               ...existingConfig,
                               tally_thresholds: { ...next },
                             } as unknown as Json,
-                            changeSummary: 'Updated roster alert thresholds',
+                            changeSummary: 'Synced roster alert thresholds with staffing minimums',
                           });
-                          showToast('Alert thresholds saved & synced across devices ✓');
+                          showToast('Alert thresholds synced with Rules & Policies ✓');
                         } catch (err) {
                           handleSaveError(err);
                           throw err;
@@ -1957,9 +1963,11 @@ export function RosterPeriodRoute() {
                         ? (periodDates.find((d) => d >= weekStart) ?? periodDates[0])
                         : undefined);
                     if (issue.staffId && targetDate) {
-                      const targetStaff = staffList.find((s) => s.id === issue.staffId);
+                      const targetStaff =
+                        evaluatedStaffList.find((s) => s.id === issue.staffId) ??
+                        staffList.find((s) => s.id === issue.staffId);
                       if (targetStaff) {
-                        const currentCode = activeAssignments.find(
+                        const currentCode = tableAssignments.find(
                           (a) => a.staffId === issue.staffId && a.dutyDate === targetDate,
                         )?.shiftCode;
                         handleCellSelect(targetStaff, targetDate, currentCode);

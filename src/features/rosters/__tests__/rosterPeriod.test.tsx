@@ -209,6 +209,7 @@ vi.mock('../data/rosterQueries', () => ({
     error: null,
   }),
   useUpdateRuleVersionMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateStaffingThresholdsMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useStaffingThresholdsQuery: () => ({
     data: [
       {

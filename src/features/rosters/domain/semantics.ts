@@ -82,6 +82,14 @@ export const CANONICAL_SHIFT_SEMANTICS: readonly ShiftSemanticDefinition[] = [
     bucket: 'night',
   },
   {
+    shiftCode: 'ND',
+    semanticClass: 'worked',
+    providesCoverage: true,
+    nightPolicyBQualifying: true,
+    displacesOffEarnsGoff: false,
+    bucket: 'night',
+  },
+  {
     shiftCode: 'PN',
     semanticClass: 'transparent',
     providesCoverage: false,
@@ -145,6 +153,41 @@ export const CANONICAL_SHIFT_SEMANTICS: readonly ShiftSemanticDefinition[] = [
     displacesOffEarnsGoff: false,
   },
   {
+    shiftCode: 'COURT',
+    semanticClass: 'reset',
+    providesCoverage: false,
+    nightPolicyBQualifying: false,
+    displacesOffEarnsGoff: false,
+  },
+  {
+    shiftCode: 'LEAVE',
+    semanticClass: 'reset',
+    providesCoverage: false,
+    nightPolicyBQualifying: false,
+    displacesOffEarnsGoff: false,
+  },
+  {
+    shiftCode: 'CR_LEAVE',
+    semanticClass: 'reset',
+    providesCoverage: false,
+    nightPolicyBQualifying: false,
+    displacesOffEarnsGoff: false,
+  },
+  {
+    shiftCode: 'MATERNITY',
+    semanticClass: 'reset',
+    providesCoverage: false,
+    nightPolicyBQualifying: false,
+    displacesOffEarnsGoff: false,
+  },
+  {
+    shiftCode: 'UNPAID',
+    semanticClass: 'reset',
+    providesCoverage: false,
+    nightPolicyBQualifying: false,
+    displacesOffEarnsGoff: false,
+  },
+  {
     shiftCode: 'MEDSB',
     semanticClass: 'worked',
     providesCoverage: false,
@@ -166,14 +209,33 @@ export function normalizeShiftCode(rawCode: string | null | undefined): {
     return { raw: '', base: '' };
   }
   const clean = rawCode.trim().toUpperCase();
-  const match = clean.match(/^([A-Z0-9]+)(?:\(([A-Z0-9]+)\))?$/);
-  if (!match) {
-    return { raw: clean, base: clean };
+  if (!clean) {
+    return { raw: '', base: '' };
   }
+
+  let working = clean;
+  const modifiers: string[] = [];
+
+  while (true) {
+    const parenMatch = working.match(/\s*\(([A-Z0-9]+)\)$/);
+    if (parenMatch && parenMatch.index !== undefined) {
+      if (parenMatch[1]) modifiers.unshift(parenMatch[1]);
+      working = working.slice(0, parenMatch.index).trim();
+      continue;
+    }
+    const hyphenMatch = working.match(/^([A-Z0-9_]+)-(S|X|EX)$/);
+    if (hyphenMatch && hyphenMatch[1] && hyphenMatch[2]) {
+      modifiers.unshift(hyphenMatch[2]);
+      working = hyphenMatch[1].trim();
+      continue;
+    }
+    break;
+  }
+
   return {
     raw: clean,
-    base: match[1] ?? clean,
-    modifier: match[2],
+    base: working.trim() || clean,
+    modifier: modifiers.length > 0 ? modifiers.join(',') : undefined,
   };
 }
 
@@ -195,18 +257,25 @@ export function getShiftSemantic(
     };
   }
 
+  // Look in canonical defaults so we can preserve bucket when DB semantics omit it
+  const canonical = CANONICAL_SHIFT_SEMANTICS.find(
+    (s) => s.shiftCode.toUpperCase() === base || s.shiftCode.toUpperCase() === raw,
+  );
+
   // Look in customSemantics first
   if (customSemantics && customSemantics.length > 0) {
     const custom = customSemantics.find(
       (s) => s.shiftCode.toUpperCase() === base || s.shiftCode.toUpperCase() === raw,
     );
-    if (custom) return custom;
+    if (custom) {
+      const resolvedBucket =
+        custom.bucket ??
+        canonical?.bucket ??
+        (custom.providesCoverage && custom.nightPolicyBQualifying ? 'night' : undefined);
+      return resolvedBucket !== custom.bucket ? { ...custom, bucket: resolvedBucket } : custom;
+    }
   }
 
-  // Look in canonical defaults
-  const canonical = CANONICAL_SHIFT_SEMANTICS.find(
-    (s) => s.shiftCode.toUpperCase() === base || s.shiftCode.toUpperCase() === raw,
-  );
   if (canonical) return canonical;
 
   // Unknown shift code

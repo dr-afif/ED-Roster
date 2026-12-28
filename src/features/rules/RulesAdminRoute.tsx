@@ -23,6 +23,7 @@ import {
   useStaffingThresholdsQuery,
   useUpdateRuleVersionMutation,
 } from '../rosters/data/rosterQueries';
+import { reconcileStaffingThresholds } from '../rosters/domain/thresholds';
 import { EditPolicyModal } from './components/EditPolicyModal';
 import { EditShiftModal } from './components/EditShiftModal';
 import { EditThresholdsModal } from './components/EditThresholdsModal';
@@ -163,13 +164,33 @@ export function RulesAdminRoute() {
   const isPolB = weeklyOffPolicy === 'policy_b';
   const fatigueDayOrd = formatOrdinalDay(maxConsecutive + 1);
 
+  const reconciledThresholds = reconcileStaffingThresholds(
+    thresholds.map((t) => ({
+      dayType: t.day_type as 'weekday' | 'weekend' | 'holiday',
+      shiftBucket: t.shift_bucket as 'am' | 'pm' | 'night' | 'total',
+      minStaff: t.min_staff,
+      targetStaff: t.target_staff,
+    })),
+    rawConfig,
+  );
+
   const thresholdMatrix = (['am', 'pm', 'night'] as const).map((bucket) => {
     const rowLabel =
       bucket === 'am' ? 'Morning (AM)' : bucket === 'pm' ? 'Evening (PM)' : 'Night (ON/ND)';
     const getCell = (
       dayType: 'weekday' | 'weekend' | 'holiday',
-    ): StaffingThresholdRow | undefined =>
-      thresholds.find((t) => t.shift_bucket === bucket && t.day_type === dayType);
+    ): { min_staff: number; target_staff: number } | undefined => {
+      const reconciled = reconciledThresholds.find(
+        (t) => t.shiftBucket === bucket && t.dayType === dayType,
+      );
+      if (reconciled) {
+        return { min_staff: reconciled.minStaff, target_staff: reconciled.targetStaff };
+      }
+      const raw: StaffingThresholdRow | undefined = thresholds.find(
+        (t) => t.shift_bucket === bucket && t.day_type === dayType,
+      );
+      return raw ? { min_staff: raw.min_staff, target_staff: raw.target_staff } : undefined;
+    };
     return {
       bucket,
       rowLabel,
@@ -790,6 +811,7 @@ export function RulesAdminRoute() {
             onClose={() => setIsThresholdsModalOpen(false)}
             ruleVersionId={ruleVersion.id}
             thresholds={thresholds}
+            ruleVersionConfig={rawConfig}
             effectiveFrom={ruleVersion.effective_from}
             effectiveTo={ruleVersion.effective_to}
           />

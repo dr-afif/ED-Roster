@@ -535,4 +535,37 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     expect(screen.getByText('Siti')).toBeInTheDocument();
     expect(screen.queryByText('Tan')).toBeNull();
   });
+
+  it('evaluates daily tally alerts using per-day-type staffingThresholds when provided', () => {
+    // 2027-01-01 is Friday (weekday, AM min 2), 2027-01-02 is Saturday (weekend, AM min 1)
+    render(
+      <MemoryRouter>
+        <RosterTallyTables
+          periodDates={['2027-01-01', '2027-01-02']}
+          staffList={[
+            {
+              id: 1,
+              staffCode: 'MO-01',
+              rosterName: 'Dr Afif',
+              displayName: 'Dr Afif',
+              staffGroup: 'MO | Shift',
+              active: true,
+            },
+          ]}
+          assignments={[
+            { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM' },
+            { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'AM' },
+          ]}
+          staffingThresholds={[
+            { dayType: 'weekday', shiftBucket: 'am', minStaff: 2, targetStaff: 3 },
+            { dayType: 'weekend', shiftBucket: 'am', minStaff: 1, targetStaff: 2 },
+          ]}
+        />
+      </MemoryRouter>,
+    );
+
+    // Weekday AM count 1 < 2 triggers alert, weekend AM count 1 >= 1 does not
+    expect(screen.getByTitle('Alert: Below AM minimum of 2')).toBeInTheDocument();
+    expect(screen.queryByTitle('Alert: Below AM minimum of 1')).toBeNull();
+  });
 });

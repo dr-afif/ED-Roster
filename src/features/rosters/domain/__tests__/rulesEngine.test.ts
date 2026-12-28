@@ -8,6 +8,12 @@ import {
   isWorkedShift,
   normalizeShiftCode,
 } from '../semantics';
+import {
+  buildStaffingThresholdInputsFromTally,
+  buildSyncedThresholdPayloadWithTotals,
+  deriveTallyThresholds,
+  reconcileStaffingThresholds,
+} from '../thresholds';
 import type {
   Assignment,
   RosterPeriod,
@@ -441,7 +447,7 @@ describe('Pure Roster Rules Engine', () => {
     );
     expect(compensated).toBeDefined();
     expect(compensated?.severity).toBe('info');
-    expect(compensated?.message).toContain('2027-01-18');
+    expect(compensated?.message).toContain('18-01-2027');
     expect(
       output.issues.find((i) => i.code === 'missing_weekly_off' && i.weekStart === '2027-01-04'),
     ).toBeUndefined();
@@ -605,5 +611,431 @@ describe('Pure Roster Rules Engine', () => {
     expect(output.issues.filter((i) => i.code === 'missing_weekly_off')).toHaveLength(0);
     expect(output.goffProjections.find((p) => p.staffId === 101)?.pendingEarns).toBe(0);
     expect(output.goffProjections.find((p) => p.staffId === 102)?.pendingEarns).toBe(0);
+  });
+
+  it('preserves canonical shift buckets when DB customSemantics omit bucket', () => {
+    const dbSemanticsWithoutBucket = [
+      {
+        shiftCode: 'AM',
+        semanticClass: 'worked' as const,
+        providesCoverage: true,
+        nightPolicyBQualifying: false,
+        displacesOffEarnsGoff: false,
+      },
+      {
+        shiftCode: 'PM',
+        semanticClass: 'worked' as const,
+        providesCoverage: true,
+        nightPolicyBQualifying: false,
+        displacesOffEarnsGoff: false,
+      },
+      {
+        shiftCode: 'ON1',
+        semanticClass: 'worked' as const,
+        providesCoverage: true,
+        nightPolicyBQualifying: true,
+        displacesOffEarnsGoff: false,
+      },
+    ];
+
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-04', shiftCode: 'AM' },
+      { staffId: 102, dutyDate: '2027-01-04', shiftCode: 'PM' },
+      { staffId: 103, dutyDate: '2027-01-04', shiftCode: 'ON1' },
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-04',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF, DR_SITI, { ...DR_AFIF, id: 103, staffCode: 'MO-03', rosterName: 'Dr. Lee' }],
+      assignments,
+      configuration: {
+        ...DEFAULT_CONFIG,
+        semantics: dbSemanticsWithoutBucket,
+        staffingThresholds: [
+          { dayType: 'weekday', shiftBucket: 'am', minStaff: 1, targetStaff: 2 },
+          { dayType: 'weekday', shiftBucket: 'pm', minStaff: 1, targetStaff: 2 },
+          { dayType: 'weekday', shiftBucket: 'night', minStaff: 1, targetStaff: 1 },
+          { dayType: 'weekday', shiftBucket: 'total', minStaff: 3, targetStaff: 5 },
+        ],
+      },
+    });
+
+    expect(output.staffing.dailyCounts[0]?.counts).toEqual({ am: 1, pm: 1, night: 1, total: 3 });
+    expect(output.issues.filter((i) => i.code === 'staffing_shortage')).toHaveLength(0);
+  });
+
+  it('normalizes space-separated, stacked, and hyphenated modifiers cleanly', () => {
+    expect(normalizeShiftCode('OFF (S)')).toEqual({
+      raw: 'OFF (S)',
+      base: 'OFF',
+      modifier: 'S',
+    });
+    expect(normalizeShiftCode('AM (X)')).toEqual({
+      raw: 'AM (X)',
+      base: 'AM',
+      modifier: 'X',
+    });
+    expect(normalizeShiftCode('OFF (S) (X)')).toEqual({
+      raw: 'OFF (S) (X)',
+      base: 'OFF',
+      modifier: 'S,X',
+    });
+    expect(normalizeShiftCode('AM-S')).toEqual({
+      raw: 'AM-S',
+      base: 'AM',
+      modifier: 'S',
+    });
+    expect(normalizeShiftCode('PM-X')).toEqual({
+      raw: 'PM-X',
+      base: 'PM',
+      modifier: 'X',
+    });
+
+    // ON1 (X) -> ON2 (X) -> PN -> OFF (S) -> AM (X) -> AM -> AM should be fully compliant
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-04', shiftCode: 'ON1 (X)' },
+      { staffId: 101, dutyDate: '2027-01-05', shiftCode: 'ON2 (X)' },
+      { staffId: 101, dutyDate: '2027-01-06', shiftCode: 'PN' },
+      { staffId: 101, dutyDate: '2027-01-07', shiftCode: 'OFF (S)' },
+      { staffId: 101, dutyDate: '2027-01-08', shiftCode: 'AM (X)' },
+      { staffId: 101, dutyDate: '2027-01-09', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-10', shiftCode: 'AM' },
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-10',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    expect(output.issues.filter((i) => i.code === 'unknown_shift_code')).toHaveLength(0);
+    expect(output.issues.filter((i) => i.code === 'broken_night_bundle')).toHaveLength(0);
+    expect(output.issues.filter((i) => i.code === 'insufficient_night_rest')).toHaveLength(0);
+    expect(output.issues.filter((i) => i.code === 'missing_weekly_off')).toHaveLength(0);
+    expect(output.weeklyOff[0]?.actualOff).toBe(1);
+    expect(output.weeklyOff[0]?.status).toBe('compliant');
+  });
+
+  it('resets consecutive streak and skips night-bundle adjacency across unassigned date gaps', () => {
+    // 4 AM days, 1 unassigned gap day (2027-01-08), then 4 AM days -> max streak = 4 (not 8)
+    // Also ON1 on 2027-01-13, gap on 2027-01-14, AM on 2027-01-15 -> no adjacent bundle error
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-04', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-05', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-06', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-07', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-09', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-10', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-11', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-12', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-13', shiftCode: 'ON1' },
+      { staffId: 101, dutyDate: '2027-01-15', shiftCode: 'AM' },
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-15',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    expect(output.issues.filter((i) => i.code === 'consecutive_work_exceeded')).toHaveLength(0);
+    expect(output.issues.filter((i) => i.code === 'broken_night_bundle')).toHaveLength(0);
+    expect(output.issues.filter((i) => i.code === 'insufficient_night_rest')).toHaveLength(0);
+    expect(output.sequences[0]?.maxWorkedSequence).toBe(5);
+  });
+
+  it('recognizes ND night rest violations and COURT reset shifts, and excludes shift-MO OH from AM staffing', () => {
+    const ohClinicalMo: StaffRosterIdentity = {
+      ...DR_SITI,
+      staffGroup: 'MO | Office Hour (Clinical)',
+    };
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-04', shiftCode: 'ND' },
+      { staffId: 101, dutyDate: '2027-01-05', shiftCode: 'AM' }, // ND -> AM triggers insufficient_night_rest
+      { staffId: 101, dutyDate: '2027-01-06', shiftCode: 'COURT' },
+      { staffId: 101, dutyDate: '2027-01-07', shiftCode: 'OH' }, // shift-mode MO OH should NOT count as AM
+      { staffId: 102, dutyDate: '2027-01-07', shiftCode: 'OH' }, // oh_clinical MO OH SHOULD count as AM
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-07',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF, ohClinicalMo],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    expect(output.issues.filter((i) => i.code === 'unknown_shift_code')).toHaveLength(0);
+    expect(output.issues.some((i) => i.code === 'insufficient_night_rest' && i.date === '2027-01-04')).toBe(
+      true,
+    );
+    const jan7Count = output.staffing.dailyCounts.find((d) => d.date === '2027-01-07')?.counts;
+    expect(jan7Count?.am).toBe(1);
+  });
+
+  it('uses adjacentAssignments to verify boundary weeks without emitting historical pre-period issues', () => {
+    // Boundary week: Mon 2026-12-28 .. Sun 2027-01-03
+    // Previous month (Dec) has Mon-Thu + 2 OFFs (2026-12-31 OFF, plus 1 unknown historical code)
+    const adjacentAssignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2026-12-28', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2026-12-29', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2026-12-30', shiftCode: 'LEGACY_HIST' },
+      { staffId: 101, dutyDate: '2026-12-31', shiftCode: 'OFF' },
+    ];
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-01', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-02', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-03', shiftCode: 'OFF' },
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-01',
+        periodEnd: '2027-01-03',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      adjacentAssignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    expect(output.weeklyOff[0]?.status).toBe('compliant');
+    expect(output.issues.filter((i) => i.code === 'provisional_boundary_week')).toHaveLength(0);
+    expect(output.issues.filter((i) => i.code === 'unknown_shift_code')).toHaveLength(0);
+  });
+
+  it('reconciles staffing_thresholds and tally_thresholds bidirectionally with synced total rows', () => {
+    const staleRows = [
+      { dayType: 'weekday' as const, shiftBucket: 'am' as const, minStaff: 6, targetStaff: 8 },
+      { dayType: 'weekday' as const, shiftBucket: 'pm' as const, minStaff: 6, targetStaff: 8 },
+      { dayType: 'weekday' as const, shiftBucket: 'night' as const, minStaff: 4, targetStaff: 5 },
+      { dayType: 'weekday' as const, shiftBucket: 'total' as const, minStaff: 16, targetStaff: 21 },
+    ];
+
+    const rawConfig = {
+      tally_thresholds: { amMin: 4, pmMin: 4, nightMin: 2, nightMax: 4, totalLeaveMax: 3 },
+    };
+
+    const reconciled = reconcileStaffingThresholds(staleRows, rawConfig);
+    const weekdayAm = reconciled.find((r) => r.dayType === 'weekday' && r.shiftBucket === 'am');
+    const weekdayTotal = reconciled.find(
+      (r) => r.dayType === 'weekday' && r.shiftBucket === 'total',
+    );
+    expect(weekdayAm?.minStaff).toBe(4);
+    expect(weekdayTotal?.minStaff).toBe(10); // 4 + 4 + 2
+
+    expect(deriveTallyThresholds(staleRows, rawConfig)).toEqual({
+      amMin: 4,
+      pmMin: 4,
+      nightMin: 2,
+      nightMax: 4,
+      totalLeaveMax: 3,
+    });
+
+    const builtFromTally = buildStaffingThresholdInputsFromTally(
+      { amMin: 5, pmMin: 5, nightMin: 3, nightMax: 4, totalLeaveMax: 2 },
+      [{ id: 99, day_type: 'weekday', shift_bucket: 'total', min_staff: 16, target_staff: 21 }],
+    );
+    expect(builtFromTally).toHaveLength(12);
+    expect(
+      builtFromTally.find((r) => r.day_type === 'weekday' && r.shift_bucket === 'total'),
+    ).toMatchObject({
+      id: 99,
+      min_staff: 13,
+    });
+
+    const withTotals = buildSyncedThresholdPayloadWithTotals(
+      [
+        { day_type: 'weekday', shift_bucket: 'am', min_staff: 5, target_staff: 7 },
+        { day_type: 'weekday', shift_bucket: 'pm', min_staff: 5, target_staff: 7 },
+        { day_type: 'weekday', shift_bucket: 'night', min_staff: 3, target_staff: 4 },
+        { day_type: 'weekend', shift_bucket: 'am', min_staff: 4, target_staff: 6 },
+        { day_type: 'weekend', shift_bucket: 'pm', min_staff: 4, target_staff: 6 },
+        { day_type: 'weekend', shift_bucket: 'night', min_staff: 3, target_staff: 4 },
+        { day_type: 'holiday', shift_bucket: 'am', min_staff: 4, target_staff: 6 },
+        { day_type: 'holiday', shift_bucket: 'pm', min_staff: 4, target_staff: 6 },
+        { day_type: 'holiday', shift_bucket: 'night', min_staff: 3, target_staff: 4 },
+      ],
+      [{ id: 77, day_type: 'weekend', shift_bucket: 'total' }],
+    );
+    expect(withTotals).toHaveLength(12);
+    expect(withTotals.find((r) => r.day_type === 'weekend' && r.shift_bucket === 'total')).toEqual({
+      id: 77,
+      day_type: 'weekend',
+      shift_bucket: 'total',
+      min_staff: 11,
+      target_staff: 16,
+    });
+  });
+
+  it('does not double-charge GOFF when a short weekly OFF is repaid with GOFF later in the same period', () => {
+    const assignments: Assignment[] = [];
+    // Week 1 (2027-01-04..10): 1 OFF (short 1 OFF under Policy B)
+    for (let d = 4; d <= 10; d++) {
+      assignments.push({
+        staffId: 101,
+        dutyDate: `2027-01-${String(d).padStart(2, '0')}`,
+        shiftCode: d === 10 ? 'OFF' : 'AM',
+      });
+    }
+    // Week 2 (2027-01-11..17): 2 OFFs + 1 GOFF (repaying Week 1's deficit)
+    for (let d = 11; d <= 17; d++) {
+      assignments.push({
+        staffId: 101,
+        dutyDate: `2027-01-${String(d).padStart(2, '0')}`,
+        shiftCode: d === 15 ? 'GOFF' : d >= 16 ? 'OFF' : 'AM',
+      });
+    }
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-17',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    const proj = output.goffProjections.find((p) => p.staffId === 101);
+    expect(proj?.pendingEarns).toBe(1);
+    expect(proj?.draftUses).toBe(1);
+    expect(proj?.projectedBalance).toBe(0);
+    expect(output.issues.filter((i) => i.code === 'goff_unavailable')).toHaveLength(0);
+  });
+
+  it('still flags goff_unavailable when GOFF is assigned without any earned or opening balance', () => {
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2027-01-04', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-05', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-06', shiftCode: 'GOFF' },
+      { staffId: 101, dutyDate: '2027-01-07', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-08', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2027-01-09', shiftCode: 'OFF' },
+      { staffId: 101, dutyDate: '2027-01-10', shiftCode: 'OFF' },
+    ];
+
+    const output = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-10',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    const goffIssue = output.issues.find((i) => i.code === 'goff_unavailable');
+    expect(goffIssue).toBeDefined();
+    expect(goffIssue?.message).toContain('(-1)');
+  });
+
+  it('consolidates consecutive-shift warnings into one warning per date stretch including cross-month stretches', () => {
+    // Stretch 1: 9 consecutive days (2027-01-04..12)
+    // OFF on 2027-01-13
+    // Stretch 2: 7 consecutive days (2027-01-14..20)
+    const assignments: Assignment[] = [];
+    for (let d = 4; d <= 12; d++) {
+      assignments.push({
+        staffId: 101,
+        dutyDate: `2027-01-${String(d).padStart(2, '0')}`,
+        shiftCode: 'AM',
+      });
+    }
+    assignments.push({ staffId: 101, dutyDate: '2027-01-13', shiftCode: 'OFF' });
+    for (let d = 14; d <= 20; d++) {
+      assignments.push({
+        staffId: 101,
+        dutyDate: `2027-01-${String(d).padStart(2, '0')}`,
+        shiftCode: 'PM',
+      });
+    }
+
+    const twoStretchesOut = evaluateRosterRules({
+      period: {
+        id: 1,
+        periodStart: '2027-01-04',
+        periodEnd: '2027-01-20',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      assignments,
+      configuration: DEFAULT_CONFIG,
+    });
+
+    const stretchIssues = twoStretchesOut.issues.filter(
+      (i) => i.code === 'consecutive_work_exceeded',
+    );
+    expect(stretchIssues).toHaveLength(2);
+    expect(stretchIssues[0]?.message).toContain('9 consecutive shifts from 04-01-2027 to 12-01-2027');
+    expect(stretchIssues[0]?.date).toBe('2027-01-04');
+    expect(stretchIssues[1]?.message).toContain('7 consecutive shifts from 14-01-2027 to 20-01-2027');
+    expect(stretchIssues[1]?.date).toBe('2027-01-14');
+
+    // Cross-month stretch: Dec 29..31 (adjacent) + Jan 1..4 (current) = 7 days
+    const crossMonthOut = evaluateRosterRules({
+      period: {
+        id: 2,
+        periodStart: '2027-01-01',
+        periodEnd: '2027-01-10',
+        status: 'draft',
+        revision: 0,
+      },
+      people: [DR_AFIF],
+      adjacentAssignments: [
+        { staffId: 101, dutyDate: '2026-12-29', shiftCode: 'AM' },
+        { staffId: 101, dutyDate: '2026-12-30', shiftCode: 'AM' },
+        { staffId: 101, dutyDate: '2026-12-31', shiftCode: 'AM' },
+      ],
+      assignments: [
+        { staffId: 101, dutyDate: '2027-01-01', shiftCode: 'AM' },
+        { staffId: 101, dutyDate: '2027-01-02', shiftCode: 'AM' },
+        { staffId: 101, dutyDate: '2027-01-03', shiftCode: 'AM' },
+        { staffId: 101, dutyDate: '2027-01-04', shiftCode: 'AM' },
+      ],
+      configuration: DEFAULT_CONFIG,
+    });
+
+    const crossIssues = crossMonthOut.issues.filter(
+      (i) => i.code === 'consecutive_work_exceeded',
+    );
+    expect(crossIssues).toHaveLength(1);
+    expect(crossIssues[0]?.message).toContain('7 consecutive shifts from 29-12-2026 to 04-01-2027');
+    expect(crossIssues[0]?.date).toBe('2027-01-01');
   });
 });

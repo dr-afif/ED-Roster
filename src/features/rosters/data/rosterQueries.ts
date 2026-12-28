@@ -1052,13 +1052,16 @@ export function useUpdateStaffingThresholdsMutation(ruleVersionId: number) {
             .eq('id', t.id);
           if (error) throw error;
         } else {
-          const { error } = await supabase.from('staffing_thresholds').upsert({
-            rule_version_id: ruleVersionId,
-            day_type: t.day_type,
-            shift_bucket: t.shift_bucket,
-            min_staff: t.min_staff,
-            target_staff: t.target_staff,
-          });
+          const { error } = await supabase.from('staffing_thresholds').upsert(
+            {
+              rule_version_id: ruleVersionId,
+              day_type: t.day_type,
+              shift_bucket: t.shift_bucket,
+              min_staff: t.min_staff,
+              target_staff: t.target_staff,
+            },
+            { onConflict: 'rule_version_id,day_type,shift_bucket' },
+          );
           if (error) throw error;
         }
       }

@@ -15,6 +15,14 @@ export function isValidRosterYearMonth(year: string, month: string): boolean {
   return numericYear >= 2020 && numericYear <= 2100;
 }
 
+export function formatDateDmy(isoDate: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(isoDate.trim());
+  if (!match?.[1] || !match[2] || !match[3]) {
+    return isoDate;
+  }
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
 export function formatRosterPeriodLabel(year: string, month: string): string {
   if (!isValidRosterYearMonth(year, month)) {
     return 'Invalid roster period';

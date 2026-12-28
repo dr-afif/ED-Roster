@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { formatDateDmy } from '@/shared/dates';
 import { Button, Modal } from '@/shared/ui';
 import type { IssueCode, IssueSeverity, RosterIssue } from '../domain/types';
 
@@ -79,11 +80,13 @@ export function RulesGuidanceModal({
       if (hideInfo && issue.severity === 'info') return false;
       if (severityFilter !== 'all' && issue.severity !== severityFilter) return false;
       if (!q) return true;
+      const dateKey = getIssueDateKey(issue);
       return (
         issue.message.toLowerCase().includes(q) ||
         (issue.suggestion ?? '').toLowerCase().includes(q) ||
         (issue.staffName ?? '').toLowerCase().includes(q) ||
-        getIssueDateKey(issue).toLowerCase().includes(q) ||
+        dateKey.toLowerCase().includes(q) ||
+        formatDateDmy(dateKey).toLowerCase().includes(q) ||
         RULE_CATEGORY_LABEL[issue.code].toLowerCase().includes(q)
       );
     });
@@ -123,29 +126,35 @@ export function RulesGuidanceModal({
       ];
     }
 
-    const map = new Map<string, RosterIssue[]>();
+    const map = new Map<string, { label: string; items: RosterIssue[] }>();
     for (const issue of filteredAndSorted) {
       let groupKey: string;
+      let groupLabel: string;
       if (groupBy === 'rule') {
         groupKey = RULE_CATEGORY_LABEL[issue.code];
+        groupLabel = groupKey;
       } else if (groupBy === 'staff') {
         groupKey = issue.staffName || 'Department Coverage';
+        groupLabel = groupKey;
+      } else if (issue.date) {
+        groupKey = issue.date;
+        groupLabel = formatDateDmy(issue.date);
+      } else if (issue.weekStart) {
+        groupKey = issue.weekStart;
+        groupLabel = `Week of ${formatDateDmy(issue.weekStart)}`;
       } else {
-        groupKey = issue.date
-          ? issue.date
-          : issue.weekStart
-            ? `Week of ${issue.weekStart}`
-            : 'Period-Wide';
+        groupKey = 'zzzz_Period-Wide';
+        groupLabel = 'Period-Wide';
       }
-      const arr = map.get(groupKey);
-      if (arr) arr.push(issue);
-      else map.set(groupKey, [issue]);
+      const group = map.get(groupKey);
+      if (group) group.items.push(issue);
+      else map.set(groupKey, { label: groupLabel, items: [issue] });
     }
 
-    const entries = Array.from(map.entries()).map(([key, items]) => ({
+    const entries = Array.from(map.entries()).map(([key, group]) => ({
       key,
-      label: key,
-      items,
+      label: group.label,
+      items: group.items,
     }));
 
     if (groupBy === 'date') {

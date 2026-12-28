@@ -7,6 +7,11 @@ import {
   useUpdateRuleVersionMutation,
   useUpdateStaffingThresholdsMutation,
 } from '@/features/rosters/data/rosterQueries';
+import {
+  buildSyncedThresholdPayloadWithTotals,
+  parseRawTallyThresholds,
+  reconcileStaffingThresholds,
+} from '@/features/rosters/domain/thresholds';
 import { Modal, useAppUiState, useToast } from '@/shared/ui';
 
 export interface EditThresholdsModalProps {
@@ -14,6 +19,7 @@ export interface EditThresholdsModalProps {
   onClose: () => void;
   ruleVersionId: number;
   thresholds: StaffingThresholdRow[];
+  ruleVersionConfig?: Record<string, unknown>;
   effectiveFrom?: string;
   effectiveTo?: string | null;
 }
@@ -42,17 +48,33 @@ const DEFAULT_BUCKETS: {
   { day_type: 'holiday', shift_bucket: 'night', label: 'Holiday Night (ON/ND)' },
 ];
 
-function buildInitialItems(thresholds: StaffingThresholdRow[]): EditableThreshold[] {
+function buildInitialItems(
+  thresholds: StaffingThresholdRow[],
+  ruleVersionConfig?: Record<string, unknown>,
+): EditableThreshold[] {
+  const reconciled = reconcileStaffingThresholds(
+    thresholds.map((t) => ({
+      dayType: t.day_type as 'weekday' | 'weekend' | 'holiday',
+      shiftBucket: t.shift_bucket as 'am' | 'pm' | 'night' | 'total',
+      minStaff: t.min_staff,
+      targetStaff: t.target_staff,
+    })),
+    ruleVersionConfig,
+  );
+
   return DEFAULT_BUCKETS.map((def) => {
-    const found = thresholds.find(
+    const foundRow = thresholds.find(
       (t) => t.day_type === def.day_type && t.shift_bucket === def.shift_bucket,
     );
+    const foundReconciled = reconciled.find(
+      (t) => t.dayType === def.day_type && t.shiftBucket === def.shift_bucket,
+    );
     return {
-      id: found?.id,
+      id: foundRow?.id,
       day_type: def.day_type,
       shift_bucket: def.shift_bucket,
-      min_staff: found?.min_staff ?? 4,
-      target_staff: found?.target_staff ?? 6,
+      min_staff: foundReconciled?.minStaff ?? foundRow?.min_staff ?? 4,
+      target_staff: foundReconciled?.targetStaff ?? foundRow?.target_staff ?? 6,
     };
   });
 }
@@ -61,12 +83,15 @@ function ThresholdsFormBody({
   onClose,
   ruleVersionId,
   thresholds,
+  ruleVersionConfig,
   effectiveFrom,
   effectiveTo,
 }: Omit<EditThresholdsModalProps, 'isOpen'>) {
   const showToast = useToast();
   const { tallyThresholds, setTallyThresholds } = useAppUiState();
-  const [items, setItems] = useState<EditableThreshold[]>(() => buildInitialItems(thresholds));
+  const [items, setItems] = useState<EditableThreshold[]>(() =>
+    buildInitialItems(thresholds, ruleVersionConfig),
+  );
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const { data: ruleVersion } = useRuleVersionQuery(ruleVersionId);
@@ -98,22 +123,25 @@ function ThresholdsFormBody({
     setErrorMessage(null);
 
     try {
-      await updateMutation.mutateAsync(items);
+      await updateMutation.mutateAsync(buildSyncedThresholdPayloadWithTotals(items, thresholds));
       const weekdayAm = items.find((i) => i.day_type === 'weekday' && i.shift_bucket === 'am');
       const weekdayPm = items.find((i) => i.day_type === 'weekday' && i.shift_bucket === 'pm');
       const weekdayNight = items.find(
         (i) => i.day_type === 'weekday' && i.shift_bucket === 'night',
       );
+      const rawConfig =
+        (ruleVersion?.config as Record<string, unknown> | undefined) ?? ruleVersionConfig ?? {};
+      const existingTally = parseRawTallyThresholds(rawConfig);
       const nextTally = {
         ...tallyThresholds,
         amMin: weekdayAm?.min_staff ?? tallyThresholds.amMin,
         pmMin: weekdayPm?.min_staff ?? tallyThresholds.pmMin,
         nightMin: weekdayNight?.min_staff ?? tallyThresholds.nightMin,
         nightMax: weekdayNight?.target_staff ?? tallyThresholds.nightMax,
+        totalLeaveMax: existingTally?.totalLeaveMax ?? tallyThresholds.totalLeaveMax,
       };
       setTallyThresholds(nextTally);
       if (ruleVersion) {
-        const rawConfig = (ruleVersion.config as Record<string, unknown>) ?? {};
         await updateRuleMutation.mutateAsync({
           id: ruleVersion.id,
           effectiveFrom: ruleVersion.effective_from,
@@ -235,6 +263,7 @@ export function EditThresholdsModal({
   onClose,
   ruleVersionId,
   thresholds,
+  ruleVersionConfig,
   effectiveFrom,
   effectiveTo,
 }: EditThresholdsModalProps) {
@@ -284,6 +313,7 @@ export function EditThresholdsModal({
         onClose={onClose}
         ruleVersionId={ruleVersionId}
         thresholds={thresholds}
+        ruleVersionConfig={ruleVersionConfig}
         effectiveFrom={effectiveFrom}
         effectiveTo={effectiveTo}
       />

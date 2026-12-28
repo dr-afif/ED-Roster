@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatDateDmy,
   formatRosterPeriodLabel,
   getMalaysiaYearMonth,
   isValidRosterYearMonth,
@@ -17,6 +18,12 @@ describe('malaysiaDate utilities', () => {
   it('formats roster month labels consistently', () => {
     expect(formatRosterPeriodLabel('2027', '01')).toBe('January 2027');
     expect(formatRosterPeriodLabel('2027', '99')).toBe('Invalid roster period');
+  });
+
+  it('formats ISO dates as DD-MM-YYYY', () => {
+    expect(formatDateDmy('2026-12-01')).toBe('01-12-2026');
+    expect(formatDateDmy('2027-01-31')).toBe('31-01-2027');
+    expect(formatDateDmy('invalid')).toBe('invalid');
   });
 
   it('evaluates year-month transitions in Asia/Kuala_Lumpur (+08:00)', () => {

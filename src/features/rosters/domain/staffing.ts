@@ -1,3 +1,4 @@
+import { formatDateDmy } from '@/shared/dates';
 import { getShiftBucket } from './semantics';
 import type {
   Assignment,
@@ -107,7 +108,7 @@ export function evaluateStaffing(
     };
 
     const shortages: ShiftBucket[] = [];
-    const bucketsToCheck: ShiftBucket[] = ['am', 'pm', 'night', 'total'];
+    const bucketsToCheck: ShiftBucket[] = ['am', 'pm', 'night'];
 
     for (const b of bucketsToCheck) {
       const min = dayThresholds[b].min;
@@ -118,10 +119,23 @@ export function evaluateStaffing(
           code: 'staffing_shortage',
           severity: 'error',
           date,
-          message: `${date} (${dayType}): ${b.toUpperCase()} shift is short staffed (${counts[b]}/${min} required).`,
-          suggestion: `Assign ${min - counts[b]} additional staff to ${b.toUpperCase()} shift on ${date}.`,
+          message: `${formatDateDmy(date)} (${dayType}): ${b.toUpperCase()} shift is short staffed (${counts[b]}/${min} required).`,
+          suggestion: `Assign ${min - counts[b]} additional staff to ${b.toUpperCase()} shift on ${formatDateDmy(date)}.`,
         });
       }
+    }
+
+    const totalMin = dayThresholds.total.min;
+    if (totalMin > 0 && counts.total < totalMin && shortages.length === 0) {
+      shortages.push('total');
+      issues.push({
+        id: `staffing-${date}-total`,
+        code: 'staffing_shortage',
+        severity: 'error',
+        date,
+        message: `${formatDateDmy(date)} (${dayType}): TOTAL shift is short staffed (${counts.total}/${totalMin} required).`,
+        suggestion: `Assign ${totalMin - counts.total} additional staff to TOTAL shift on ${formatDateDmy(date)}.`,
+      });
     }
 
     if (shortages.length > 0) {

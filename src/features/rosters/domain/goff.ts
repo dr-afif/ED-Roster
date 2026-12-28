@@ -3,7 +3,13 @@
  * Deterministic balance calculation and accrual detection for Emergency Department doctors.
  */
 
-import type { Assignment, GoffLedgerEntry, ShiftSemanticDefinition } from './types';
+import { normalizeShiftCode } from './semantics';
+import type {
+  Assignment,
+  GoffLedgerEntry,
+  GoffPosition,
+  ShiftSemanticDefinition,
+} from './types';
 
 export type GoffBalanceSummary = {
   opening: number;
@@ -83,6 +89,169 @@ export function summarizeAllStaffGoffBalances(
   return resultMap;
 }
 
+export interface PeriodGoffBreakdown {
+  readonly position: GoffPosition;
+  readonly baseline: number;
+  readonly autoBaseline: number;
+  readonly isManualBaseline: boolean;
+  readonly ledgerEarned: number;
+  readonly ledgerUsed: number;
+  readonly displacementEarns: number;
+}
+
+/**
+ * Computes the effective GOFF position for a staff member in a specific roster period,
+ * combining `goff_ledger` entries (`opening_balance`, `earned`, `used`, `adjustment`, `expired`),
+ * previous-period auto carry-forward, and live off-displacement accruals.
+ */
+export function computePeriodGoffPosition(params: {
+  staffId: number;
+  entries: readonly GoffLedgerEntry[];
+  periodId?: number | null;
+  periodStart: string;
+  periodEnd: string;
+  prevPeriodStart?: string;
+  prevAutoCarryForward: number;
+  displacementEarns?: number;
+}): PeriodGoffBreakdown {
+  const {
+    staffId,
+    entries,
+    periodId,
+    periodStart,
+    periodEnd,
+    prevPeriodStart,
+    prevAutoCarryForward,
+    displacementEarns = 0,
+  } = params;
+
+  const staffEntries = entries
+    .filter((e) => e.staffId === staffId && e.effectiveDate <= periodEnd)
+    .sort((a, b) => a.effectiveDate.localeCompare(b.effectiveDate) || a.id - b.id);
+
+  const isCurrentPeriodEntry = (e: GoffLedgerEntry) =>
+    (periodId != null && e.periodId === periodId) ||
+    (e.effectiveDate >= periodStart && e.effectiveDate <= periodEnd);
+
+  const isAnchoredManualOpening = (e: GoffLedgerEntry) =>
+    e.transactionType === 'opening_balance' &&
+    ((periodId != null && e.periodId === periodId) || e.effectiveDate === periodStart);
+
+  let manualOpeningIdx = -1;
+  for (let i = staffEntries.length - 1; i >= 0; i -= 1) {
+    const entry = staffEntries[i];
+    if (entry && isAnchoredManualOpening(entry)) {
+      manualOpeningIdx = i;
+      break;
+    }
+  }
+
+  let baseline: number;
+  let isManualBaseline = false;
+  let ledgerEarned = 0;
+  let ledgerUsed = 0;
+
+  const applyNonOpeningToCurrent = (e: GoffLedgerEntry) => {
+    switch (e.transactionType) {
+      case 'earned':
+        ledgerEarned += e.amount;
+        break;
+      case 'used':
+        ledgerUsed += e.amount;
+        break;
+      case 'adjustment':
+        if (e.amount >= 0) ledgerEarned += e.amount;
+        else ledgerUsed += -e.amount;
+        break;
+      case 'expired':
+        ledgerUsed += e.amount;
+        break;
+      default:
+        break;
+    }
+  };
+
+  if (manualOpeningIdx >= 0) {
+    isManualBaseline = true;
+    const manualOpening = staffEntries[manualOpeningIdx];
+    baseline = manualOpening?.amount ?? 0;
+
+    for (let i = manualOpeningIdx + 1; i < staffEntries.length; i += 1) {
+      const e = staffEntries[i];
+      if (!e || e.transactionType === 'opening_balance') continue;
+      if (isCurrentPeriodEntry(e)) {
+        applyNonOpeningToCurrent(e);
+      }
+    }
+  } else {
+    let priorOpeningIdx = -1;
+    for (let i = staffEntries.length - 1; i >= 0; i -= 1) {
+      const e = staffEntries[i];
+      if (e && e.transactionType === 'opening_balance' && e.effectiveDate < periodStart) {
+        priorOpeningIdx = i;
+        break;
+      }
+    }
+
+    const startIdx = priorOpeningIdx >= 0 ? priorOpeningIdx : 0;
+    let priorLedgerNet = 0;
+    let hasPriorLedgerEntries = false;
+    let hasPrevMonthLedgerEntry = false;
+
+    for (let i = startIdx; i < staffEntries.length; i += 1) {
+      const e = staffEntries[i];
+      if (!e) continue;
+
+      if (isCurrentPeriodEntry(e)) {
+        if (e.transactionType !== 'opening_balance') {
+          applyNonOpeningToCurrent(e);
+        }
+        continue;
+      }
+
+      if (e.effectiveDate < periodStart) {
+        hasPriorLedgerEntries = true;
+        if (prevPeriodStart && e.effectiveDate >= prevPeriodStart) {
+          hasPrevMonthLedgerEntry = true;
+        }
+        switch (e.transactionType) {
+          case 'opening_balance':
+          case 'earned':
+          case 'adjustment':
+            priorLedgerNet += e.amount;
+            break;
+          case 'used':
+          case 'expired':
+            priorLedgerNet -= e.amount;
+            break;
+        }
+      }
+    }
+
+    if (!hasPriorLedgerEntries) {
+      baseline = prevAutoCarryForward;
+    } else {
+      baseline = priorLedgerNet + (hasPrevMonthLedgerEntry ? 0 : prevAutoCarryForward);
+    }
+  }
+
+  return {
+    position: {
+      staffId,
+      openingBalance: baseline,
+      earned: ledgerEarned + displacementEarns,
+      used: ledgerUsed,
+      activeReservations: 0,
+    },
+    baseline,
+    autoBaseline: prevAutoCarryForward,
+    isManualBaseline,
+    ledgerEarned,
+    ledgerUsed,
+    displacementEarns,
+  };
+}
+
 /**
  * Detects whether operational schedule changes displaced a planned normal OFF or GOFF
  * with a duty shift providing emergency coverage, qualifying the doctor for +1 GOFF accrual.
@@ -94,6 +263,9 @@ export function detectOffDisplacementGoffAccruals(
 ): GoffDisplacementCandidate[] {
   const coverageCodes = new Set(
     shiftSemantics.filter((s) => s.providesCoverage).map((s) => s.shiftCode.toUpperCase()),
+  );
+  const displacesOffCodes = new Set(
+    shiftSemantics.filter((s) => s.displacesOffEarnsGoff).map((s) => s.shiftCode.toUpperCase()),
   );
 
   const offCodes = new Set(
@@ -118,11 +290,11 @@ export function detectOffDisplacementGoffAccruals(
 
     if (!orig) continue;
 
-    const origCode = orig.shiftCode.toUpperCase();
-    const curCode = cur.shiftCode.toUpperCase();
+    const origBase = normalizeShiftCode(orig.shiftCode).base;
+    const curBase = normalizeShiftCode(cur.shiftCode).base;
 
-    // If planned was OFF or GOFF, and live duty became a coverage-providing shift
-    if (offCodes.has(origCode) && coverageCodes.has(curCode)) {
+    // If planned was OFF or GOFF, and live duty became a coverage-providing or GOFF-accruing shift
+    if (offCodes.has(origBase) && (coverageCodes.has(curBase) || displacesOffCodes.has(curBase))) {
       candidates.push({
         staffId: cur.staffId,
         dutyDate: cur.dutyDate,
