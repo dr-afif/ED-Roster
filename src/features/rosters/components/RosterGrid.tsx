@@ -34,6 +34,46 @@ export interface RosterGridProps {
   amendedCellKeys?: ReadonlySet<string>;
   dirtyCellKeys?: ReadonlySet<string>;
   explicitAssignmentKeys?: ReadonlySet<string>;
+  hideLegend?: boolean;
+}
+
+export function RosterLegendItems() {
+  return (
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[10px] font-bold text-[#57534E]">
+      <span className="inline-flex items-center gap-1.5">
+        <span className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#0F766E]" />
+        <span>Solid Fill = Requested Shift (Honored)</span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#D97706]" />
+        <span>Override</span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#0284C7]" />
+        <span>MO Comment</span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#7C3AED]" />
+        <span>Admin Note</span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="font-extrabold text-[#E11D48]">Δ</span>
+        <span>Amended</span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="rounded-[3px] bg-[#D97706] px-1 text-[7.5px] font-extrabold text-white">
+          S
+        </span>
+        <span>Standby</span>
+      </span>
+      <span className="inline-flex items-center gap-1">
+        <span className="rounded-[3px] bg-[#0F766E] px-1 text-[7.5px] font-extrabold text-white">
+          EX
+        </span>
+        <span>Extended</span>
+      </span>
+    </div>
+  );
 }
 
 const WORKING_SHIFTS = new Set(['AM', 'PM', 'ON1', 'ON2', 'ON', 'ND', 'PN', 'MEDSB']);
@@ -55,6 +95,7 @@ export function RosterGrid({
   amendedCellKeys,
   dirtyCellKeys,
   explicitAssignmentKeys,
+  hideLegend = false,
 }: RosterGridProps) {
   void shiftDefinitions;
 
@@ -365,40 +406,11 @@ export function RosterGrid({
       </div>
 
       {/* Inline Prototype Legend Bar */}
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-[10px] font-bold text-[#57534E]">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-2.5 rounded-[3px] bg-[#0F766E]" />
-          <span>Solid Fill = Requested Shift (Honored)</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#D97706]" />
-          <span>Override</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#0284C7]" />
-          <span>MO Comment</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="inline-block h-1.5 w-1.5 rounded-full bg-[#7C3AED]" />
-          <span>Admin Note</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="font-extrabold text-[#E11D48]">Δ</span>
-          <span>Amended</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="rounded-[3px] bg-[#D97706] px-1 text-[7.5px] font-extrabold text-white">
-            S
-          </span>
-          <span>Standby</span>
-        </span>
-        <span className="inline-flex items-center gap-1">
-          <span className="rounded-[3px] bg-[#0F766E] px-1 text-[7.5px] font-extrabold text-white">
-            EX
-          </span>
-          <span>Extended</span>
-        </span>
-      </div>
+      {!hideLegend ? (
+        <div className="rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2">
+          <RosterLegendItems />
+        </div>
+      ) : null}
     </div>
   );
 }

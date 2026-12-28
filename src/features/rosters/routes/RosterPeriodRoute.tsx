@@ -34,7 +34,7 @@ import { AmendRosterModal } from '../components/AmendRosterModal';
 import { CloseReconcileModal } from '../components/CloseReconcileModal';
 import { RosterCalendarView } from '../components/RosterCalendarView';
 import { RosterExportModal } from '../components/RosterExportModal';
-import { RosterGrid } from '../components/RosterGrid';
+import { RosterGrid, RosterLegendItems } from '../components/RosterGrid';
 import { RosterIssuesPanel } from '../components/RosterIssuesPanel';
 import { RosterSnapshotBar } from '../components/RosterSnapshotBar';
 import { RosterTallyTables, type MemberGoffSummary } from '../components/RosterTallyTables';
@@ -1741,40 +1741,51 @@ export function RosterPeriodRoute() {
                         : 'All changes saved ✓'}
                     </span>
                   )}
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      disabled={paintUndoStack.length === 0}
-                      onClick={handleUndoPaint}
-                      className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#57534E] disabled:opacity-40 cursor-pointer"
-                    >
-                      ↩ {paintUndoStack.length}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={paintRedoStack.length === 0}
-                      onClick={handleRedoPaint}
-                      className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#57534E] disabled:opacity-40 cursor-pointer"
-                    >
-                      ↪ {paintRedoStack.length}
-                    </button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <RosterLegendItems />
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        disabled={paintUndoStack.length === 0}
+                        onClick={handleUndoPaint}
+                        className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#57534E] disabled:opacity-40 cursor-pointer"
+                      >
+                        ↩ {paintUndoStack.length}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={paintRedoStack.length === 0}
+                        onClick={handleRedoPaint}
+                        className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#57534E] disabled:opacity-40 cursor-pointer"
+                      >
+                        ↪ {paintRedoStack.length}
+                      </button>
+                    </div>
                   </div>
                 </div>
               </div>
             ) : (
               <div className="flex flex-wrap items-center justify-between gap-2 rounded-[14px] border border-[#E7E5E4] bg-[#FAF8F5] px-3.5 py-2">
-                <span className="text-[11px] font-bold text-[#57534E]">
-                  🔒 Read-Only Protection Active ({periodStatusLabel})
-                </span>
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 min-w-0">
+                  <span className="shrink-0 text-[11px] font-bold text-[#57534E]">
+                    🔒 Read-Only Protection Active ({periodStatusLabel})
+                  </span>
+                  <span className="hidden xl:inline text-[#D6D3D1]">|</span>
+                  <RosterLegendItems />
+                </div>
                 <button
                   type="button"
                   onClick={() => setIsTableEditEnabled(true)}
-                  className="rounded-full bg-[#0F766E] px-3.5 py-1 text-[11px] font-extrabold text-white shadow-2xs hover:bg-[#115E59] transition cursor-pointer"
+                  className="shrink-0 rounded-full bg-[#0F766E] px-3.5 py-1 text-[11px] font-extrabold text-white shadow-2xs hover:bg-[#115E59] transition cursor-pointer"
                 >
                   ✏️ Edit Roster
                 </button>
               </div>
             )
+          ) : viewFormat === 'table' ? (
+            <div className="rounded-[14px] border border-[#E7E5E4] bg-[#FAF8F5] px-3.5 py-2">
+              <RosterLegendItems />
+            </div>
           ) : null}
         </>
       ) : null}
@@ -1860,51 +1871,14 @@ export function RosterPeriodRoute() {
             dirtyCellKeys={dirtyCellKeys}
             requests={enrichedDisplay.requests}
             amendedCellKeys={amendedCellKeys}
+            hideLegend
             onSelectCell={handleCellSelect}
             onBlockedEditTap={() => showToast('Tap "Edit Roster" to edit')}
           />
 
-          {/* Owner-Only Admin Monthly Memo, Tallies, Rules Engine & Snapshot Archive */}
+          {/* Owner-Only Tallies, Admin Monthly Memo, Rules Engine & Snapshot Archive */}
           {isOwner ? (
             <>
-              <div className="rounded-[22px] border border-[#E7E5E4] bg-white p-3.5 sm:p-4 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.07)]">
-                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                  <div className="flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-[#0F766E] shrink-0" />
-                    <h3 className="text-[12.5px] font-extrabold text-[#18181B]">
-                      Admin Monthly Memo — {periodLabel}
-                    </h3>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    {isMemoDirty ? (
-                      <span className="text-[10.5px] font-bold text-[#D97706]">Unsaved</span>
-                    ) : serverMemo ? (
-                      <span className="text-[10.5px] font-bold text-[#0F766E]">Saved ✓</span>
-                    ) : null}
-                    <button
-                      type="button"
-                      disabled={!isMemoDirty || updateMemoMutation.isPending}
-                      onClick={() => {
-                        updateMemoMutation.mutate(adminMemoDraft, {
-                          onSuccess: () => showToast('Monthly admin memo saved ✓'),
-                          onError: (err) => handleSaveError(err),
-                        });
-                      }}
-                      className="rounded-full bg-[#18181B] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#27272A] disabled:opacity-40 transition cursor-pointer"
-                    >
-                      {updateMemoMutation.isPending ? 'Saving...' : 'Save Memo'}
-                    </button>
-                  </div>
-                </div>
-                <textarea
-                  value={adminMemoDraft}
-                  onChange={(e) => setAdminMemoDraft(e.target.value)}
-                  rows={2}
-                  placeholder={`Private planning notes, staffing reminders, or swap memos for ${periodLabel}...`}
-                  className="w-full rounded-[14px] border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] focus:border-[#0F766E] focus:bg-white focus:outline-none resize-y"
-                />
-              </div>
-
               <RosterTallyTables
                 periodDates={periodDates}
                 staffList={enrichedDisplay.staffList}
@@ -1956,6 +1930,44 @@ export function RosterPeriodRoute() {
                   );
                 }}
               />
+
+              <div className="rounded-[22px] border border-[#E7E5E4] bg-white p-3.5 sm:p-4 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.07)]">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                  <div className="flex items-center gap-2">
+                    <FileText className="h-4 w-4 text-[#0F766E] shrink-0" />
+                    <h3 className="text-[12.5px] font-extrabold text-[#18181B]">
+                      Admin Monthly Memo — {periodLabel}
+                    </h3>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isMemoDirty ? (
+                      <span className="text-[10.5px] font-bold text-[#D97706]">Unsaved</span>
+                    ) : serverMemo ? (
+                      <span className="text-[10.5px] font-bold text-[#0F766E]">Saved ✓</span>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={!isMemoDirty || updateMemoMutation.isPending}
+                      onClick={() => {
+                        updateMemoMutation.mutate(adminMemoDraft, {
+                          onSuccess: () => showToast('Monthly admin memo saved ✓'),
+                          onError: (err) => handleSaveError(err),
+                        });
+                      }}
+                      className="rounded-full bg-[#18181B] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#27272A] disabled:opacity-40 transition cursor-pointer"
+                    >
+                      {updateMemoMutation.isPending ? 'Saving...' : 'Save Memo'}
+                    </button>
+                  </div>
+                </div>
+                <textarea
+                  value={adminMemoDraft}
+                  onChange={(e) => setAdminMemoDraft(e.target.value)}
+                  rows={2}
+                  placeholder={`Private planning notes, staffing reminders, or swap memos for ${periodLabel}...`}
+                  className="w-full rounded-[14px] border border-[#E7E5E4] bg-[#FAF8F5] px-3 py-2 text-xs font-medium text-[#18181B] placeholder:text-[#A8A29E] focus:border-[#0F766E] focus:bg-white focus:outline-none resize-y"
+                />
+              </div>
 
               {rulesOutput ? (
                 <RosterIssuesPanel
