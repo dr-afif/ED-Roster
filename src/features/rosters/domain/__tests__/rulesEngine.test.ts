@@ -652,7 +652,11 @@ describe('Pure Roster Rules Engine', () => {
         status: 'draft',
         revision: 0,
       },
-      people: [DR_AFIF, DR_SITI, { ...DR_AFIF, id: 103, staffCode: 'MO-03', rosterName: 'Dr. Lee' }],
+      people: [
+        DR_AFIF,
+        DR_SITI,
+        { ...DR_AFIF, id: 103, staffCode: 'MO-03', rosterName: 'Dr. Lee' },
+      ],
       assignments,
       configuration: {
         ...DEFAULT_CONFIG,
@@ -791,9 +795,9 @@ describe('Pure Roster Rules Engine', () => {
     });
 
     expect(output.issues.filter((i) => i.code === 'unknown_shift_code')).toHaveLength(0);
-    expect(output.issues.some((i) => i.code === 'insufficient_night_rest' && i.date === '2027-01-04')).toBe(
-      true,
-    );
+    expect(
+      output.issues.some((i) => i.code === 'insufficient_night_rest' && i.date === '2027-01-04'),
+    ).toBe(true);
     const jan7Count = output.staffing.dailyCounts.find((d) => d.date === '2027-01-07')?.counts;
     expect(jan7Count?.am).toBe(1);
   });
@@ -1002,9 +1006,13 @@ describe('Pure Roster Rules Engine', () => {
       (i) => i.code === 'consecutive_work_exceeded',
     );
     expect(stretchIssues).toHaveLength(2);
-    expect(stretchIssues[0]?.message).toContain('9 consecutive shifts from 04-01-2027 to 12-01-2027');
+    expect(stretchIssues[0]?.message).toContain(
+      '9 consecutive shifts from 04-01-2027 to 12-01-2027',
+    );
     expect(stretchIssues[0]?.date).toBe('2027-01-04');
-    expect(stretchIssues[1]?.message).toContain('7 consecutive shifts from 14-01-2027 to 20-01-2027');
+    expect(stretchIssues[1]?.message).toContain(
+      '7 consecutive shifts from 14-01-2027 to 20-01-2027',
+    );
     expect(stretchIssues[1]?.date).toBe('2027-01-14');
 
     // Cross-month stretch: Dec 29..31 (adjacent) + Jan 1..4 (current) = 7 days
@@ -1031,9 +1039,7 @@ describe('Pure Roster Rules Engine', () => {
       configuration: DEFAULT_CONFIG,
     });
 
-    const crossIssues = crossMonthOut.issues.filter(
-      (i) => i.code === 'consecutive_work_exceeded',
-    );
+    const crossIssues = crossMonthOut.issues.filter((i) => i.code === 'consecutive_work_exceeded');
     expect(crossIssues).toHaveLength(1);
     expect(crossIssues[0]?.message).toContain('7 consecutive shifts from 29-12-2026 to 04-01-2027');
     expect(crossIssues[0]?.date).toBe('2027-01-01');

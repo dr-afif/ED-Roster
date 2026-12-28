@@ -77,7 +77,9 @@ export function deriveTallyThresholds(
     amMin: am ? am.minStaff : DEFAULT_TALLY_THRESHOLDS.amMin,
     pmMin: pm ? pm.minStaff : DEFAULT_TALLY_THRESHOLDS.pmMin,
     nightMin: night ? night.minStaff : DEFAULT_TALLY_THRESHOLDS.nightMin,
-    nightMax: night ? Math.max(night.minStaff, night.targetStaff) : DEFAULT_TALLY_THRESHOLDS.nightMax,
+    nightMax: night
+      ? Math.max(night.minStaff, night.targetStaff)
+      : DEFAULT_TALLY_THRESHOLDS.nightMax,
     totalLeaveMax: DEFAULT_TALLY_THRESHOLDS.totalLeaveMax,
   };
 }
@@ -92,8 +94,7 @@ export function reconcileStaffingThresholds(
   rawConfig?: Record<string, unknown> | null,
 ): StaffingThreshold[] {
   const configTally = parseRawTallyThresholds(rawConfig);
-  const baseRows =
-    rows.length > 0 || configTally ? rows : DEFAULT_STAFFING_THRESHOLDS;
+  const baseRows = rows.length > 0 || configTally ? rows : DEFAULT_STAFFING_THRESHOLDS;
 
   const weekdayAm = baseRows.find((r) => r.dayType === 'weekday' && r.shiftBucket === 'am');
   const weekdayPm = baseRows.find((r) => r.dayType === 'weekday' && r.shiftBucket === 'pm');
@@ -101,14 +102,14 @@ export function reconcileStaffingThresholds(
 
   const needsTallySync = Boolean(
     configTally &&
-      (baseRows.length === 0 ||
-        !weekdayAm ||
-        !weekdayPm ||
-        !weekdayNight ||
-        weekdayAm.minStaff !== configTally.amMin ||
-        weekdayPm.minStaff !== configTally.pmMin ||
-        weekdayNight.minStaff !== configTally.nightMin ||
-        weekdayNight.targetStaff !== Math.max(configTally.nightMin, configTally.nightMax)),
+    (baseRows.length === 0 ||
+      !weekdayAm ||
+      !weekdayPm ||
+      !weekdayNight ||
+      weekdayAm.minStaff !== configTally.amMin ||
+      weekdayPm.minStaff !== configTally.pmMin ||
+      weekdayNight.minStaff !== configTally.nightMin ||
+      weekdayNight.targetStaff !== Math.max(configTally.nightMin, configTally.nightMax)),
   );
 
   const result: StaffingThreshold[] = [];
@@ -134,12 +135,9 @@ export function reconcileStaffingThresholds(
             dayType,
             shiftBucket: 'am',
             minStaff: configTally.amMin,
-            targetStaff: Math.max(
-              configTally.amMin,
-              existingAm?.targetStaff ?? configTally.amMin,
-            ),
+            targetStaff: Math.max(configTally.amMin, existingAm?.targetStaff ?? configTally.amMin),
           }
-        : existingAm ?? fallbackAm;
+        : (existingAm ?? fallbackAm);
 
     const pm: StaffingThreshold =
       needsTallySync && configTally
@@ -147,12 +145,9 @@ export function reconcileStaffingThresholds(
             dayType,
             shiftBucket: 'pm',
             minStaff: configTally.pmMin,
-            targetStaff: Math.max(
-              configTally.pmMin,
-              existingPm?.targetStaff ?? configTally.pmMin,
-            ),
+            targetStaff: Math.max(configTally.pmMin, existingPm?.targetStaff ?? configTally.pmMin),
           }
-        : existingPm ?? fallbackPm;
+        : (existingPm ?? fallbackPm);
 
     const night: StaffingThreshold =
       needsTallySync && configTally
@@ -162,7 +157,7 @@ export function reconcileStaffingThresholds(
             minStaff: configTally.nightMin,
             targetStaff: Math.max(configTally.nightMin, configTally.nightMax),
           }
-        : existingNight ?? fallbackNight;
+        : (existingNight ?? fallbackNight);
 
     const total: StaffingThreshold = {
       dayType,

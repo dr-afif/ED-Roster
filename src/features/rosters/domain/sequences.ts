@@ -190,7 +190,9 @@ export function evaluateStaffSequences(
 
   for (const seq of excessiveSequences) {
     const inPeriodStart =
-      periodBounds && seq.startDate < periodBounds.startDate ? periodBounds.startDate : seq.startDate;
+      periodBounds && seq.startDate < periodBounds.startDate
+        ? periodBounds.startDate
+        : seq.startDate;
     issues.push({
       id: `consecutive-${staffId}-${seq.startDate}-${seq.endDate}`,
       code: 'consecutive_work_exceeded',

@@ -726,7 +726,12 @@ export function RosterPeriodRoute() {
       });
     }
     return map;
-  }, [evaluatedStaffList, goffBreakdownsByStaff, rulesOutput?.goffProjections, prevDeservedGoffByStaff]);
+  }, [
+    evaluatedStaffList,
+    goffBreakdownsByStaff,
+    rulesOutput?.goffProjections,
+    prevDeservedGoffByStaff,
+  ]);
 
   const handleSaveError = useCallback(
     (err: unknown) => {

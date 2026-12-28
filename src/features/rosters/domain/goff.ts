@@ -4,12 +4,7 @@
  */
 
 import { normalizeShiftCode } from './semantics';
-import type {
-  Assignment,
-  GoffLedgerEntry,
-  GoffPosition,
-  ShiftSemanticDefinition,
-} from './types';
+import type { Assignment, GoffLedgerEntry, GoffPosition, ShiftSemanticDefinition } from './types';
 
 export type GoffBalanceSummary = {
   opening: number;
