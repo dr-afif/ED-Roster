@@ -53,13 +53,8 @@ export function ProfileCompletionBanner({
         <div className="flex items-center justify-between gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-1.5">
-              <span
-                className="h-2 w-2 shrink-0 rounded-full bg-[#E06D53]"
-                aria-hidden="true"
-              />
-              <span className="truncate text-xs font-extrabold text-[#18181B]">
-                {headingText}
-              </span>
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#E06D53]" aria-hidden="true" />
+              <span className="truncate text-xs font-extrabold text-[#18181B]">{headingText}</span>
               <span className="shrink-0 rounded-full border border-[#99F6E4] bg-white px-2 py-0.5 text-[9.5px] font-extrabold text-[#0F766E] tabular-nums">
                 {completion.completedCount}/{completion.totalCount} · {completion.percent}%
               </span>
@@ -102,10 +97,7 @@ export function ProfileCompletionBanner({
           </div>
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2">
-              <span
-                className="h-2 w-2 shrink-0 rounded-full bg-[#E06D53]"
-                aria-hidden="true"
-              />
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#E06D53]" aria-hidden="true" />
               <h2 className="text-sm font-extrabold text-[#18181B]">{headingText}</h2>
               <span className="rounded-full border border-[#99F6E4] bg-white px-2.5 py-0.5 text-[10.5px] font-extrabold text-[#0F766E] tabular-nums">
                 {completion.completedCount}/{completion.totalCount} done · {completion.percent}%

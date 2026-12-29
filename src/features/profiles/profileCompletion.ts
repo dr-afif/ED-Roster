@@ -16,23 +16,12 @@ const DOB_MONTHS = [
 ];
 
 export type ProfileFieldKey =
-  | 'full_name'
-  | 'display_name'
-  | 'staff_number'
-  | 'registration_number'
-  | 'ic_number'
-  | 'phone';
+  'full_name' | 'display_name' | 'staff_number' | 'registration_number' | 'ic_number' | 'phone';
 
 export type OnboardingStepId = 'identity' | 'contact' | 'credentials' | 'telegram';
 
 export type ProfileCompletionItemKey =
-  | 'full_name'
-  | 'staff_number'
-  | 'ic_number'
-  | 'phone'
-  | 'mmc'
-  | 'apc'
-  | 'telegram';
+  'full_name' | 'staff_number' | 'ic_number' | 'phone' | 'mmc' | 'apc' | 'telegram';
 
 export type ProfileCompletionItem = {
   key: ProfileCompletionItemKey;
@@ -167,12 +156,11 @@ export function isNonMedicalStaff(profile: MyProfileData): boolean {
   return group.includes('PTPO') || code.startsWith('PTPO');
 }
 
-export function isValidOnboardingStepId(value: string | null | undefined): value is OnboardingStepId {
+export function isValidOnboardingStepId(
+  value: string | null | undefined,
+): value is OnboardingStepId {
   return (
-    value === 'identity' ||
-    value === 'contact' ||
-    value === 'credentials' ||
-    value === 'telegram'
+    value === 'identity' || value === 'contact' || value === 'credentials' || value === 'telegram'
   );
 }
 
@@ -185,7 +173,9 @@ export function computeProfileCompletion(
   const resolvedStaffNumber = (profile.staff_number || staffNumberFallback || '').trim();
   const icDigits = (profile.ic_number ?? '').replace(/\D/g, '');
 
-  const rawSteps: Array<Omit<OnboardingStepSummary, 'stepNumber' | 'completedCount' | 'totalCount' | 'isComplete'>> = [
+  const rawSteps: Array<
+    Omit<OnboardingStepSummary, 'stepNumber' | 'completedCount' | 'totalCount' | 'isComplete'>
+  > = [
     {
       id: 'identity',
       title: 'Identity & Staff ID',

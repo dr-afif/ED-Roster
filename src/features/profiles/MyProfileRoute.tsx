@@ -270,9 +270,7 @@ function TelegramNotificationsCard({
                 aria-label="Refresh Telegram link status"
                 className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] hover:bg-[#EFECE6] cursor-pointer disabled:opacity-50"
               >
-                <RefreshCw
-                  className={`h-3.5 w-3.5 ${isRefreshingProfile ? 'animate-spin' : ''}`}
-                />
+                <RefreshCw className={`h-3.5 w-3.5 ${isRefreshingProfile ? 'animate-spin' : ''}`} />
               </button>
             </div>
             {pendingTelegramUrl ? (
@@ -375,13 +373,9 @@ function ProfileWorkspace({
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const completion = computeProfileCompletion(
-    profile,
-    readCachedStaffNumber(profile.staff_id),
-  );
+  const completion = computeProfileCompletion(profile, readCachedStaffNumber(profile.staff_id));
   const validRequestedStep =
-    isValidOnboardingStepId(requestedStep) &&
-    completion.steps.some((s) => s.id === requestedStep)
+    isValidOnboardingStepId(requestedStep) && completion.steps.some((s) => s.id === requestedStep)
       ? requestedStep
       : null;
 
@@ -697,7 +691,11 @@ function ProfileWorkspace({
     }
 
     const formattedPhone = formatMalaysiaPhone(phone);
-    if (!isFieldDisabled('phone') && formattedPhone.trim() && !isValidMalaysiaPhone(formattedPhone)) {
+    if (
+      !isFieldDisabled('phone') &&
+      formattedPhone.trim() &&
+      !isValidMalaysiaPhone(formattedPhone)
+    ) {
       setErrorMessage(
         'Please enter a valid 10- or 11-digit phone number (e.g. 012-345 6789 or 011-1234 5678), or leave it blank.',
       );
@@ -764,7 +762,11 @@ function ProfileWorkspace({
       }
     } else if (currentStep.id === 'contact') {
       const formattedPhone = formatMalaysiaPhone(phone);
-      if (!isFieldDisabled('phone') && formattedPhone.trim() && !isValidMalaysiaPhone(formattedPhone)) {
+      if (
+        !isFieldDisabled('phone') &&
+        formattedPhone.trim() &&
+        !isValidMalaysiaPhone(formattedPhone)
+      ) {
         setErrorMessage(
           'Please enter a valid 10- or 11-digit phone number (e.g. 012-345 6789 or 011-1234 5678), or leave it blank for now.',
         );

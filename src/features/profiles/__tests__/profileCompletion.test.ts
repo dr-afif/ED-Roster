@@ -87,10 +87,7 @@ describe('profileCompletion', () => {
   });
 
   it('uses staffNumberFallback when staff_number is null in DB', () => {
-    const summary = computeProfileCompletion(
-      makeProfile({ staff_number: null }),
-      'A09999',
-    );
+    const summary = computeProfileCompletion(makeProfile({ staff_number: null }), 'A09999');
     expect(summary.isComplete).toBe(true);
     expect(summary.percent).toBe(100);
   });
