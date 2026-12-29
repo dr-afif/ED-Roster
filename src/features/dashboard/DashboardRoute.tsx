@@ -431,9 +431,7 @@ export function DashboardRoute() {
           const matchesUser =
             r.staff_id != null
               ? Number(r.staff_id) === Number(userStaffId)
-              : Boolean(
-                  userTargetName && r.name && r.name.trim().toLowerCase() === userTargetName,
-                );
+              : Boolean(userTargetName && r.name && r.name.trim().toLowerCase() === userTargetName);
           if (!matchesUser) return [];
           const iso = toIsoDate(r.date);
           if (!iso || !periodDateSet.has(iso)) return [];

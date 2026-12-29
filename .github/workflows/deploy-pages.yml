@@ -5,9 +5,20 @@ on:
     branches:
       - main
   workflow_dispatch:
+    inputs:
+      bump:
+        description: Version bump mode for manual deploy
+        type: choice
+        default: none
+        options:
+          - none
+          - auto
+          - patch
+          - minor
+          - major
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -27,6 +38,8 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -51,8 +64,26 @@ jobs:
           npm run typecheck
           npm test
 
+      - name: Auto-bump version
+        id: version_bump
+        env:
+          GITHUB_EVENT_BEFORE: ${{ github.event.before }}
+          BUMP_MODE: ${{ github.event_name == 'workflow_dispatch' && inputs.bump || 'auto' }}
+        run: node scripts/bump-version.mjs --bump "$BUMP_MODE"
+
+      - name: Commit & push bumped version tag
+        if: steps.version_bump.outputs.bumped == 'true'
+        run: |
+          NEW_VERSION="${{ steps.version_bump.outputs.new_version }}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json package-lock.json src/shared/version.ts vite.config.ts
+          git commit -m "chore(release): v${NEW_VERSION} [skip ci]"
+          git tag -a "v${NEW_VERSION}" -m "Release v${NEW_VERSION}"
+          git push origin HEAD:main --follow-tags
+
       - name: Build production bundle
-        run: npm run build
+        run: GITHUB_SHA="$(git rev-parse HEAD)" npm run build
 
       - name: Add SPA fallback and .nojekyll
         run: |

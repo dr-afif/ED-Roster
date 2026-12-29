@@ -132,9 +132,7 @@ describe('DashboardRoute <month> Shifts / Worked card', () => {
   });
 
   it('displays dynamic Dec month labels instead of hardcoded Jan / JAN', () => {
-    mockState.plannedAssignments = [
-      { staff_id: 1, duty_date: '2026-12-29', shift_code: 'AM' },
-    ];
+    mockState.plannedAssignments = [{ staff_id: 1, duty_date: '2026-12-29', shift_code: 'AM' }];
     renderDashboard();
 
     expect(screen.getAllByText('Dec Shifts').length).toBeGreaterThan(0);
