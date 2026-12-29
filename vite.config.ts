@@ -6,7 +6,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig, loadEnv } from 'vite';
 
 function resolveBuildMetadata() {
-  let appVersion = '2.1.0';
+  let appVersion = '2.2.0';
   try {
     const pkgPath = path.resolve(import.meta.dirname, './package.json');
     const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version?: string };
