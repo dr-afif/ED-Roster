@@ -4,7 +4,10 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { RosterCalendarView } from '../components/RosterCalendarView';
 import { RosterGrid } from '../components/RosterGrid';
 import { RosterTallyTables } from '../components/RosterTallyTables';
-import { computeLiveGhkaByStaff } from '../domain/ghkaLive';
+import {
+  computeLiveGhkaByStaff,
+  mergePublishedAssignmentsWithAmendments,
+} from '../domain/ghkaLive';
 import { sortStaffByWorkMode, type RosterIssue, type StaffRosterIdentity } from '../domain/types';
 
 describe('RosterCalendarView (Duty Timetable & EP Coverage)', () => {
@@ -967,5 +970,71 @@ describe('RosterGrid (Per-Individual Tally & Guidance Popover)', () => {
     expect(screen.getByText("New Year's Day (AM (X))")).toBeInTheDocument();
     expect(screen.getByText('01-01-2027')).toBeInTheDocument();
     expect(screen.getByText('GHKA (S) shift')).toBeInTheDocument();
+  });
+
+  it('merges active post-publication amendments and ignores reversed events or stale publications for GHKA', () => {
+    const merged = mergePublishedAssignmentsWithAmendments({
+      plannedRows: [
+        // Stale publication row should be ignored in favor of pub-2
+        {
+          staff_id: 1,
+          duty_date: '2026-12-25',
+          shift_code: 'AM',
+          period_id: 10,
+          publication_id: 'pub-1',
+        },
+        // Latest publication (pub-2): Dec 25 was HKA, Dec 28 was GHKA
+        {
+          staff_id: 1,
+          duty_date: '2026-12-25',
+          shift_code: 'HKA',
+          period_id: 10,
+          publication_id: 'pub-2',
+        },
+        {
+          staff_id: 1,
+          duty_date: '2026-12-28',
+          shift_code: 'GHKA',
+          period_id: 10,
+          publication_id: 'pub-2',
+        },
+        {
+          staff_id: 2,
+          duty_date: '2026-12-29',
+          shift_code: 'OFF',
+          period_id: 10,
+          publication_id: 'pub-2',
+        },
+      ],
+      latestPublicationIdByPeriod: new Map([[10, 'pub-2']]),
+      activeEventIds: new Set([1, 2]), // Event 3 is reversed and must be ignored
+      amendmentLines: [
+        // Active event 1: Dr Afif called in on Christmas Day (HKA -> AM) => earns +1 PH credit
+        { event_id: 1, period_id: 10, staff_id: 1, duty_date: '2026-12-25', to_shift_code: 'AM' },
+        // Active event 2: Dr Afif's Dec 28 GHKA changed to AM => refunds +1 GHKA; Dr Siti takes GHKA => -1
+        { event_id: 2, period_id: 10, staff_id: 1, duty_date: '2026-12-28', to_shift_code: 'AM' },
+        { event_id: 2, period_id: 10, staff_id: 2, duty_date: '2026-12-29', to_shift_code: 'GHKA' },
+        // Reversed event 3: must NOT apply
+        { event_id: 3, period_id: 10, staff_id: 1, duty_date: '2026-12-25', to_shift_code: 'HKA' },
+      ],
+    });
+
+    const janGhka = computeLiveGhkaByStaff({
+      periodStart: '2027-01-01',
+      periodEnd: '2027-01-31',
+      staffList,
+      publishedAssignments: merged.map((r) => ({
+        staffId: r.staff_id,
+        dutyDate: r.duty_date,
+        shiftCode: r.shift_code,
+      })),
+      currentAssignments: [],
+      holidays: [{ date: '2026-12-25', name: 'Christmas Day' }],
+    });
+
+    // Dr Afif: Dec 25 AM (+1 PH) and Dec 28 AM (0 GHKA) => Jan GHKA Base = +1
+    expect(janGhka.get(1)?.baseBalance).toBe(1);
+    // Dr Siti: Dec 29 GHKA (-1) => Jan GHKA Base = -1
+    expect(janGhka.get(2)?.baseBalance).toBe(-1);
   });
 });

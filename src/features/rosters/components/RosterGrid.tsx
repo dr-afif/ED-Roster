@@ -706,27 +706,27 @@ export function RosterGrid({
                   {/* Shift Tally Grid */}
                   <div>
                     <div className="grid grid-cols-4 gap-1.5 text-center">
-                      <div className="rounded-lg bg-[#FFFBEB] px-1.5 py-1">
-                        <div className="text-[9px] font-bold text-[#92400E]">AM</div>
-                        <div className="text-[12px] font-extrabold text-[#B45309] tabular-nums">
+                      <div className="rounded-lg bg-[#E5EED8] px-1.5 py-1">
+                        <div className="text-[9px] font-bold text-[#2D4A22]">AM</div>
+                        <div className="text-[12px] font-extrabold text-[#2D4A22] tabular-nums">
                           {stats.am}
                         </div>
                       </div>
-                      <div className="rounded-lg bg-[#F0FDFA] px-1.5 py-1">
-                        <div className="text-[9px] font-bold text-[#115E59]">PM</div>
-                        <div className="text-[12px] font-extrabold text-[#0F766E] tabular-nums">
+                      <div className="rounded-lg bg-[#FEF9C3] px-1.5 py-1">
+                        <div className="text-[9px] font-bold text-[#854D0E]">PM</div>
+                        <div className="text-[12px] font-extrabold text-[#854D0E] tabular-nums">
                           {stats.pm}
                         </div>
                       </div>
-                      <div className="rounded-lg bg-[#EEF2FF] px-1.5 py-1">
-                        <div className="text-[9px] font-bold text-[#3730A3]">Night</div>
-                        <div className="text-[12px] font-extrabold text-[#3730A3] tabular-nums">
+                      <div className="rounded-lg bg-[#FEE2E2] px-1.5 py-1">
+                        <div className="text-[9px] font-bold text-[#B91C1C]">Night</div>
+                        <div className="text-[12px] font-extrabold text-[#B91C1C] tabular-nums">
                           {stats.night}
                         </div>
                       </div>
-                      <div className="rounded-lg bg-[#F5F3FF] px-1.5 py-1">
-                        <div className="text-[9px] font-bold text-[#6D28D9]">PN</div>
-                        <div className="text-[12px] font-extrabold text-[#6D28D9] tabular-nums">
+                      <div className="rounded-lg bg-[#FCE7F1] px-1.5 py-1">
+                        <div className="text-[9px] font-bold text-[#9D174D]">PN</div>
+                        <div className="text-[12px] font-extrabold text-[#9D174D] tabular-nums">
                           {stats.pn}
                         </div>
                       </div>

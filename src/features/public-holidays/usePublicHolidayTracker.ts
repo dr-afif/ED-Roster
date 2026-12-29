@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
+import { fetchAllPublishedCurrentAssignments } from '@/features/rosters/data/rosterQueries';
 import { supabase } from '@/platform/supabase';
 import { mergeHolidays } from './constants';
 import {
@@ -76,34 +77,10 @@ export function usePublicHolidayTracker(yearFilter?: string) {
     staleTime: 1000 * 60 * 5,
   });
 
-  // 3. Fetch Planned Assignments across all published rosters (paginated past 1000-row cap)
+  // 3. Fetch Current Operational Assignments (latest publication + active amendments) across all published rosters
   const assignmentsQuery = useQuery({
     queryKey: ['rosters', 'ph-tracker-assignments'],
-    queryFn: async () => {
-      const pageSize = 1000;
-      const allRows: Array<{
-        staff_id: number;
-        duty_date: string;
-        shift_code: string;
-        period_id: number;
-      }> = [];
-      let from = 0;
-      while (true) {
-        const { data, error } = await supabase
-          .from('roster_planned_assignments')
-          .select('staff_id, duty_date, shift_code, period_id')
-          .order('duty_date', { ascending: true })
-          .order('staff_id', { ascending: true })
-          .range(from, from + pageSize - 1);
-
-        if (error) throw error;
-        const batch = data || [];
-        allRows.push(...batch);
-        if (batch.length < pageSize) break;
-        from += pageSize;
-      }
-      return allRows;
-    },
+    queryFn: fetchAllPublishedCurrentAssignments,
     staleTime: 1000 * 60 * 2,
   });
 

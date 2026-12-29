@@ -3,6 +3,11 @@ import { queryKeys } from '@/platform/query';
 import { supabase } from '@/platform/supabase';
 import type { Database } from '@/platform/supabase';
 import { computeCurrentAssignments } from '../domain/amendments';
+import {
+  type ActiveAmendmentLineLite,
+  mergePublishedAssignmentsWithAmendments,
+  type PublishedAssignmentRowLite,
+} from '../domain/ghkaLive';
 import { GOFF_ROLLOVER_START_DATE } from '../domain/goff';
 import type {
   AmendmentCategory,
@@ -802,6 +807,9 @@ export function useSubmitAmendmentMutation(periodId: number) {
         queryKey: ['rosters', 'previous-period-baseline'],
       });
       void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'ph-tracker-assignments'],
+      });
+      void queryClient.invalidateQueries({
         queryKey: queryKeys.audit.all,
       });
     },
@@ -830,6 +838,9 @@ export function useReverseAmendmentMutation(periodId?: number) {
       });
       void queryClient.invalidateQueries({
         queryKey: ['rosters', 'previous-period-baseline'],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'ph-tracker-assignments'],
       });
       if (periodId) {
         void queryClient.invalidateQueries({
@@ -1801,34 +1812,80 @@ export function useGhkaOpeningBalancesQuery(enabled = true) {
   });
 }
 
+export async function fetchAllPublishedCurrentAssignments(): Promise<
+  Array<{
+    staff_id: number;
+    duty_date: string;
+    shift_code: string;
+    period_id: number;
+  }>
+> {
+  const pageSize = 1000;
+  const plannedRows: PublishedAssignmentRowLite[] = [];
+  let from = 0;
+  while (true) {
+    const { data, error } = await supabase
+      .from('roster_planned_assignments')
+      .select('staff_id, duty_date, shift_code, period_id, publication_id')
+      .order('duty_date', { ascending: true })
+      .order('staff_id', { ascending: true })
+      .range(from, from + pageSize - 1);
+
+    if (error) throw error;
+    const batch = data ?? [];
+    plannedRows.push(...batch);
+    if (batch.length < pageSize) break;
+    from += pageSize;
+  }
+
+  const [{ data: publications }, { data: activeEvents }] = await Promise.all([
+    supabase
+      .from('roster_publications')
+      .select('id, period_id, publication_version')
+      .order('publication_version', { ascending: false }),
+    supabase.from('roster_amendment_events').select('id').eq('status', 'active'),
+  ]);
+
+  const latestPublicationIdByPeriod = new Map<number, string>();
+  for (const pub of publications ?? []) {
+    if (!latestPublicationIdByPeriod.has(pub.period_id)) {
+      latestPublicationIdByPeriod.set(pub.period_id, pub.id);
+    }
+  }
+
+  const activeEventIds = new Set<number>((activeEvents ?? []).map((e) => e.id));
+  const amendmentLines: ActiveAmendmentLineLite[] = [];
+
+  if (activeEventIds.size > 0) {
+    let lineFrom = 0;
+    while (true) {
+      const { data: lineBatch, error: lineErr } = await supabase
+        .from('roster_amendment_lines')
+        .select('event_id, period_id, staff_id, duty_date, to_shift_code')
+        .order('event_id', { ascending: true })
+        .order('id', { ascending: true })
+        .range(lineFrom, lineFrom + pageSize - 1);
+
+      if (lineErr) throw lineErr;
+      const batch = lineBatch ?? [];
+      amendmentLines.push(...batch);
+      if (batch.length < pageSize) break;
+      lineFrom += pageSize;
+    }
+  }
+
+  return mergePublishedAssignmentsWithAmendments({
+    plannedRows,
+    latestPublicationIdByPeriod,
+    activeEventIds,
+    amendmentLines,
+  });
+}
+
 export function usePublishedPhAssignmentsQuery(enabled = true) {
   return useQuery({
     queryKey: ['rosters', 'ph-tracker-assignments'] as const,
-    queryFn: async () => {
-      const pageSize = 1000;
-      const allRows: Array<{
-        staff_id: number;
-        duty_date: string;
-        shift_code: string;
-        period_id: number;
-      }> = [];
-      let from = 0;
-      while (true) {
-        const { data, error } = await supabase
-          .from('roster_planned_assignments')
-          .select('staff_id, duty_date, shift_code, period_id')
-          .order('duty_date', { ascending: true })
-          .order('staff_id', { ascending: true })
-          .range(from, from + pageSize - 1);
-
-        if (error) throw error;
-        const batch = data ?? [];
-        allRows.push(...batch);
-        if (batch.length < pageSize) break;
-        from += pageSize;
-      }
-      return allRows;
-    },
+    queryFn: fetchAllPublishedCurrentAssignments,
     enabled,
     staleTime: 1000 * 60 * 2,
   });

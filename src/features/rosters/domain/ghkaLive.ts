@@ -28,6 +28,83 @@ function cleanGhkaShiftCode(raw?: string): string {
     .toUpperCase();
 }
 
+export interface PublishedAssignmentRowLite {
+  staff_id: number;
+  duty_date: string;
+  shift_code: string;
+  period_id: number;
+  publication_id?: string | null;
+}
+
+export interface ActiveAmendmentLineLite {
+  event_id: number;
+  period_id: number;
+  staff_id: number;
+  duty_date: string;
+  to_shift_code: string;
+}
+
+/**
+ * Merges latest-publication `roster_planned_assignments` with active (non-reversed)
+ * `roster_amendment_lines` so GHKA credits and usages reflect post-publication amendments
+ * across all published months.
+ */
+export function mergePublishedAssignmentsWithAmendments(params: {
+  plannedRows: readonly PublishedAssignmentRowLite[];
+  latestPublicationIdByPeriod?: ReadonlyMap<number, string>;
+  activeEventIds: ReadonlySet<number>;
+  amendmentLines: readonly ActiveAmendmentLineLite[];
+}): Array<{
+  staff_id: number;
+  duty_date: string;
+  shift_code: string;
+  period_id: number;
+}> {
+  const { plannedRows, latestPublicationIdByPeriod, activeEventIds, amendmentLines } = params;
+  const map = new Map<
+    string,
+    { staff_id: number; duty_date: string; shift_code: string; period_id: number }
+  >();
+
+  for (const row of plannedRows) {
+    if (latestPublicationIdByPeriod && latestPublicationIdByPeriod.has(row.period_id)) {
+      const latestPubId = latestPublicationIdByPeriod.get(row.period_id);
+      if (row.publication_id && latestPubId && row.publication_id !== latestPubId) {
+        continue;
+      }
+    }
+    map.set(`${row.staff_id}:${row.duty_date}`, {
+      staff_id: row.staff_id,
+      duty_date: row.duty_date,
+      shift_code: row.shift_code,
+      period_id: row.period_id,
+    });
+  }
+
+  const activeLines = amendmentLines
+    .filter((l) => activeEventIds.has(l.event_id))
+    .sort((a, b) => a.event_id - b.event_id);
+
+  for (const line of activeLines) {
+    const key = `${line.staff_id}:${line.duty_date}`;
+    const trimmed = (line.to_shift_code ?? '').trim();
+    if (!trimmed) {
+      map.delete(key);
+    } else {
+      map.set(key, {
+        staff_id: line.staff_id,
+        duty_date: line.duty_date,
+        shift_code: trimmed,
+        period_id: line.period_id,
+      });
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => a.duty_date.localeCompare(b.duty_date) || a.staff_id - b.staff_id,
+  );
+}
+
 /**
  * Computes live per-staff GHKA replacement credit balances combining:
  * - Opening carry-forward balances (`ph_opening_balances`)
