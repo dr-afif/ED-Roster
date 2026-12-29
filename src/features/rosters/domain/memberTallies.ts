@@ -150,37 +150,30 @@ export function computeRosterTallies(params: {
       mem.unassigned = Math.max(0, mem.unassigned - 1);
     }
 
-    if (workMode === 'oh_non_clinical') {
-      if (day && code) day.empty = Math.max(0, day.empty - 1);
-      continue;
-    }
-
-    let isAm = code === 'AM' || code === 'AMX' || (workMode === 'oh_clinical' && code === 'OH');
+    const isOhDuty = code === 'OH';
+    let isAm = code === 'AM' || code === 'AMX' || (workMode === 'oh_clinical' && isOhDuty);
     let isPm = code === 'PM' || code === 'PMX';
     let isNight =
       code === 'ND' || code === 'NIGHT' || code === 'ON' || code === 'ON1' || code === 'ON2';
     let isPostNight = code === 'PN';
     const isOff = code === 'OFF';
     const isGoff = code === 'GOFF';
-    let isLeave =
-      !(workMode === 'oh_clinical' && code === 'OH') &&
-      [
-        'AL',
-        'EL',
-        'MC',
-        'HKA',
-        'GHKA',
-        'COURSE',
-        'OH',
-        'COURT',
-        'LEAVE',
-        'CR_LEAVE',
-        'MATERNITY',
-        'UNPAID',
-      ].includes(code);
+    let isLeave = [
+      'AL',
+      'EL',
+      'MC',
+      'HKA',
+      'GHKA',
+      'COURSE',
+      'COURT',
+      'LEAVE',
+      'CR_LEAVE',
+      'MATERNITY',
+      'UNPAID',
+    ].includes(code);
 
     const customSem =
-      !isAm && !isPm && !isNight && !isPostNight && !isOff && !isGoff && !isLeave
+      !isAm && !isPm && !isNight && !isPostNight && !isOff && !isGoff && !isLeave && !isOhDuty
         ? customSemanticByCode.get(code)
         : undefined;
     let isCustomWorkedNoBucket = false;
@@ -194,11 +187,15 @@ export function computeRosterTallies(params: {
     }
 
     if (day) {
-      if (isAm) day.am += 1;
-      else if (isPm) day.pm += 1;
-      else if (isNight) day.night += 1;
-      else if (isPostNight) day.pn += 1;
-      else if (isOff || isGoff || isLeave) day.leave += 1;
+      if (workMode !== 'oh_non_clinical') {
+        if (isAm) day.am += 1;
+        else if (isPm) day.pm += 1;
+        else if (isNight) day.night += 1;
+        else if (isPostNight) day.pn += 1;
+        else if (isOff || isGoff || isLeave || (workMode === 'shift' && isOhDuty)) {
+          day.leave += 1;
+        }
+      }
       if (code) day.empty = Math.max(0, day.empty - 1);
     }
 
@@ -209,7 +206,7 @@ export function computeRosterTallies(params: {
       } else if (isPm) {
         mem.pm += 1;
         mem.totalWorked += 1;
-      } else if (code === 'MEDSB' || isCustomWorkedNoBucket) {
+      } else if (isOhDuty || code === 'MEDSB' || isCustomWorkedNoBucket) {
         mem.totalWorked += 1;
       } else if (isNight) {
         mem.night += 1;

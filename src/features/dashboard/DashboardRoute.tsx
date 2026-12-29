@@ -18,8 +18,15 @@ import {
   useRosterEpAssignmentsQuery,
   useRosterPeriodQuery,
   useRuleVersionQuery,
+  useShiftSemanticsQuery,
 } from '@/features/rosters/data/rosterQueries';
+import { computeMemberShiftTallies } from '@/features/rosters/domain/memberTallies';
 import { getDatesInRange } from '@/features/rosters/domain/rulesEngine';
+import type {
+  Assignment,
+  ShiftSemanticDefinition,
+  StaffRosterIdentity,
+} from '@/features/rosters/domain/types';
 import {
   APP_LOCALE,
   APP_TIMEZONE,
@@ -119,6 +126,15 @@ export function DashboardRoute() {
       timeZone: APP_TIMEZONE,
     }).format(utcMidMonth);
   }, [currentPeriod.year, currentPeriod.month]);
+  const shortMonthLabel = useMemo(() => {
+    const utcMidMonth = new Date(
+      Date.UTC(Number(currentPeriod.year), Number(currentPeriod.month) - 1, 15, 4, 0, 0),
+    );
+    return new Intl.DateTimeFormat(APP_LOCALE, {
+      month: 'short',
+      timeZone: APP_TIMEZONE,
+    }).format(utcMidMonth);
+  }, [currentPeriod.year, currentPeriod.month]);
   const targetRosterHref = `/rosters/${currentPeriod.year}/${currentPeriod.month}`;
 
   // Live operational data queries
@@ -139,8 +155,21 @@ export function DashboardRoute() {
   );
   const { data: epAssignments = [] } = useRosterEpAssignmentsQuery(periodRow?.id);
   const { data: ruleVersion } = useRuleVersionQuery();
+  const { data: shiftSemanticsRows = [] } = useShiftSemanticsQuery();
   const { data: myProfile } = useMyProfileQuery();
   const { summaries: phSummaries } = usePublicHolidayTracker(currentPeriod.year);
+
+  const customSemantics = useMemo<ShiftSemanticDefinition[]>(
+    () =>
+      shiftSemanticsRows.map((s) => ({
+        shiftCode: s.shift_code,
+        semanticClass: s.semantic_class as ShiftSemanticDefinition['semanticClass'],
+        providesCoverage: s.provides_coverage,
+        nightPolicyBQualifying: s.night_policy_b_qualifying,
+        displacesOffEarnsGoff: s.displaces_off_earns_goff,
+      })),
+    [shiftSemanticsRows],
+  );
 
   const profileCompletion = useMemo(
     () =>
@@ -234,12 +263,15 @@ export function DashboardRoute() {
   const userStaffId = user?.staffId;
   const userTargetName = (user?.rosterName || user?.displayName || '').trim().toLowerCase();
 
+  const isProductionOrTest =
+    import.meta.env.VITE_APP_ENV === 'production' || import.meta.env.MODE === 'test';
+
   const dayBreakdown = useMemo(() => {
     const dayItems = activeAssignments.filter((a) => a.dutyDate === activeDateStr);
     const seeded = getSeededDayInfo(activeDayNum);
 
     if (dayItems.length === 0) {
-      if (import.meta.env.VITE_APP_ENV === 'production') {
+      if (isProductionOrTest) {
         return {
           myShift: 'OFF',
           amNames: [] as string[],
@@ -304,6 +336,7 @@ export function DashboardRoute() {
     teamMembers,
     staffNameById,
     epAssignments,
+    isProductionOrTest,
   ]);
 
   const myShiftByDate = useMemo(() => {
@@ -317,7 +350,7 @@ export function DashboardRoute() {
     }
     for (const dateStr of periodDates) {
       if (!map.has(dateStr)) {
-        if (import.meta.env.VITE_APP_ENV === 'production') {
+        if (isProductionOrTest) {
           map.set(dateStr, 'OFF');
         } else {
           const dNum = parseInt(dateStr.slice(8, 10), 10) || 1;
@@ -326,18 +359,110 @@ export function DashboardRoute() {
       }
     }
     return map;
-  }, [activeAssignments, periodDates, userStaffId]);
+  }, [activeAssignments, periodDates, userStaffId, isProductionOrTest]);
 
   const workedShiftsCount = useMemo(() => {
-    let count = 0;
-    for (const shift of myShiftByDate.values()) {
-      const c = shift.toUpperCase();
-      if (['AM', 'PM', 'ON1', 'ON2', 'ON', 'ND', 'NIGHT', 'PN', 'MEDSB', 'OH'].includes(c)) {
-        count += 1;
-      }
+    const periodDateSet = new Set(periodDates);
+
+    if (userStaffId == null) {
+      if (isProductionOrTest) return 0;
+      const syntheticStaff: StaffRosterIdentity = {
+        id: -1,
+        staffCode: '',
+        rosterName: 'Staff',
+        displayName: 'Staff',
+        staffGroup: '',
+        active: true,
+      };
+      const assignments: Assignment[] = Array.from(
+        myShiftByDate.entries(),
+        ([dutyDate, shiftCode]) => ({
+          staffId: -1,
+          dutyDate,
+          shiftCode,
+        }),
+      );
+      return (
+        computeMemberShiftTallies({
+          periodDates,
+          staffList: [syntheticStaff],
+          assignments,
+          customSemantics,
+        }).get(-1)?.totalWorked ?? 0
+      );
     }
-    return count;
-  }, [myShiftByDate]);
+
+    const member = teamMembers.find((m) => m.id === userStaffId);
+    const myStaffIdentity: StaffRosterIdentity = member
+      ? {
+          id: member.id,
+          staffCode: member.staff_code,
+          rosterName: member.roster_name,
+          displayName: member.display_name,
+          staffGroup: member.staff_group ?? '',
+          active: member.active !== false,
+        }
+      : {
+          id: userStaffId,
+          staffCode: '',
+          rosterName: user?.rosterName ?? user?.displayName ?? 'Staff',
+          displayName: user?.displayName ?? user?.rosterName ?? 'Staff',
+          staffGroup: '',
+          active: true,
+        };
+
+    const realAssignments: Assignment[] = activeAssignments.filter(
+      (a) => a.staffId === userStaffId && periodDateSet.has(a.dutyDate),
+    );
+    const tallyAssignments: Assignment[] =
+      !isProductionOrTest && realAssignments.length === 0
+        ? Array.from(myShiftByDate.entries(), ([dutyDate, shiftCode]) => ({
+            staffId: userStaffId,
+            dutyDate,
+            shiftCode,
+          }))
+        : realAssignments;
+
+    const myPeriodRequests = isPublished
+      ? []
+      : requests.flatMap((r) => {
+          const status = (r.status || '').toLowerCase();
+          if (status !== 'active' && status !== 'submitted' && status !== 'approved') return [];
+          const matchesUser =
+            r.staff_id != null
+              ? Number(r.staff_id) === Number(userStaffId)
+              : Boolean(
+                  userTargetName && r.name && r.name.trim().toLowerCase() === userTargetName,
+                );
+          if (!matchesUser) return [];
+          const iso = toIsoDate(r.date);
+          if (!iso || !periodDateSet.has(iso)) return [];
+          return [{ staff_id: userStaffId, date: iso, request: r.request }];
+        });
+
+    return (
+      computeMemberShiftTallies({
+        periodDates,
+        staffList: [myStaffIdentity],
+        assignments: tallyAssignments,
+        requests: myPeriodRequests,
+        customSemantics,
+      }).get(userStaffId)?.totalWorked ?? 0
+    );
+  }, [
+    periodDates,
+    userStaffId,
+    isProductionOrTest,
+    myShiftByDate,
+    customSemantics,
+    teamMembers,
+    user?.rosterName,
+    user?.displayName,
+    activeAssignments,
+    isPublished,
+    requests,
+    userTargetName,
+  ]);
 
   const myRequestsCount = useMemo(() => {
     return requests.filter((r) => {
@@ -361,6 +486,10 @@ export function DashboardRoute() {
   const activeDowLabel = useMemo(() => {
     const d = new Date(`${activeDateStr}T00:00:00Z`);
     return d.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' }).toUpperCase();
+  }, [activeDateStr]);
+  const activeMonthShortLabel = useMemo(() => {
+    const d = new Date(`${activeDateStr}T00:00:00Z`);
+    return d.toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase();
   }, [activeDateStr]);
 
   const leadEmptyDays = useMemo(() => {
@@ -522,7 +651,7 @@ export function DashboardRoute() {
             >
               <div>
                 <div className="text-[10.5px] font-extrabold uppercase opacity-80">
-                  Your Shift · {activeDowLabel} {activeDayNum} JAN
+                  Your Shift · {activeDowLabel} {activeDayNum} {activeMonthShortLabel}
                 </div>
                 <div className="text-[17px] lg:text-[18px] font-extrabold mt-0.5 leading-tight">
                   {dayBreakdown.myShift} · {shiftTimeText}
@@ -715,7 +844,7 @@ export function DashboardRoute() {
             className="rounded-[16px] lg:rounded-[18px] border border-[#EFECE6] bg-white p-2 lg:p-2.5 shadow-[0_3px_10px_rgba(28,25,23,0.04)] hover:border-teal-300 transition"
           >
             <div className="text-[8.5px] lg:text-[9px] font-extrabold uppercase tracking-[0.04em] text-[#78716C]">
-              Jan Shifts
+              {shortMonthLabel} Shifts
             </div>
             <div className="mt-0.5 text-[15px] lg:text-[17px] font-extrabold text-[#18181B] tabular-nums">
               {workedShiftsCount}{' '}
