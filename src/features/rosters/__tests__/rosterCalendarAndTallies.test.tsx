@@ -2,8 +2,9 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { render, screen, fireEvent } from '@testing-library/react';
 import { RosterCalendarView } from '../components/RosterCalendarView';
+import { RosterGrid } from '../components/RosterGrid';
 import { RosterTallyTables } from '../components/RosterTallyTables';
-import { sortStaffByWorkMode, type StaffRosterIdentity } from '../domain/types';
+import { sortStaffByWorkMode, type RosterIssue, type StaffRosterIdentity } from '../domain/types';
 
 describe('RosterCalendarView (Duty Timetable & EP Coverage)', () => {
   const periodDates = ['2027-01-01', '2027-01-02', '2027-01-03'];
@@ -730,5 +731,135 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     // Weekday AM count 1 < 2 triggers alert, weekend AM count 1 >= 1 does not
     expect(screen.getByTitle('Alert: Below AM minimum of 2')).toBeInTheDocument();
     expect(screen.queryByTitle('Alert: Below AM minimum of 1')).toBeNull();
+  });
+});
+
+describe('RosterGrid (Per-Individual Tally & Guidance Popover)', () => {
+  const periodDates = ['2027-01-01', '2027-01-02', '2027-01-03'];
+  const staffList: StaffRosterIdentity[] = [
+    {
+      id: 1,
+      staffCode: 'MO-01',
+      rosterName: 'Dr Afif',
+      displayName: 'Dr Muhammad Afif',
+      staffGroup: 'Medical Officer',
+      active: true,
+    },
+    {
+      id: 2,
+      staffCode: 'MO-02',
+      rosterName: 'Dr Siti',
+      displayName: 'Dr Siti Aminah',
+      staffGroup: 'Medical Officer',
+      active: true,
+    },
+  ];
+
+  it('shows live shift tally, GOFF breakdown, and individual rules guidance on name hover and pins/jumps on click', () => {
+    const onJumpToIssue = vi.fn();
+    const issues: RosterIssue[] = [
+      {
+        id: 'err-afif-1',
+        code: 'missing_weekly_off',
+        severity: 'error',
+        staffId: 1,
+        staffName: 'Dr Afif',
+        date: '2027-01-01',
+        message: 'Dr Afif: Missing weekly OFF.',
+      },
+      {
+        id: 'warn-siti-1',
+        code: 'consecutive_work_exceeded',
+        severity: 'warning',
+        staffId: 2,
+        staffName: 'Dr Siti',
+        date: '2027-01-02',
+        message: 'Dr Siti worked 7 consecutive shifts.',
+      },
+    ];
+    const goffByStaff = new Map([
+      [
+        1,
+        {
+          baseline: 1,
+          autoBaseline: 1,
+          isManualBaseline: false,
+          earnedThisMonth: 1,
+          usedThisMonth: 0,
+          balance: 2,
+          earnedDetails: [
+            {
+              kind: 'earned' as const,
+              amount: 1,
+              dateLabel: '01-01-2027',
+              reason: 'Displaced OFF → AM',
+            },
+          ],
+          usedDetails: [],
+        },
+      ],
+    ]);
+
+    render(
+      <RosterGrid
+        periodDates={periodDates}
+        staffList={staffList}
+        assignments={[
+          { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM' },
+          { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'OFF' },
+          { staffId: 1, dutyDate: '2027-01-03', shiftCode: 'OFF' },
+        ]}
+        shiftDefinitions={[]}
+        holidays={[]}
+        isEditable
+        isTableEditEnabled
+        showMemberInsights
+        goffByStaff={goffByStaff}
+        memberIssues={issues}
+        onJumpToIssue={onJumpToIssue}
+        onSelectCell={vi.fn()}
+      />,
+    );
+
+    const afifTrigger = screen.getByRole('button', {
+      name: 'Inspect Dr Afif tally and guidance',
+    });
+    const sitiTrigger = screen.getByRole('button', {
+      name: 'Inspect Dr Siti tally and guidance',
+    });
+
+    // Issue count badge appears inside each name button
+    expect(afifTrigger).toHaveTextContent('1');
+    expect(sitiTrigger).toHaveTextContent('1');
+
+    // Hovering Dr Afif shows Dr Afif's tally, GOFF, and only Dr Afif's issue
+    fireEvent.mouseEnter(afifTrigger);
+    expect(screen.getByRole('dialog', { name: 'Dr Afif tally and guidance' })).toBeInTheDocument();
+    expect(screen.getByText('2d · 1f')).toBeInTheDocument();
+    expect(screen.getByText('01-01-2027')).toBeInTheDocument();
+    expect(screen.getByText('Dr Afif: Missing weekly OFF.')).toBeInTheDocument();
+    expect(screen.queryByText('Dr Siti worked 7 consecutive shifts.')).not.toBeInTheDocument();
+
+    // Mouse leave closes hover popover
+    fireEvent.mouseLeave(afifTrigger);
+    expect(
+      screen.queryByRole('dialog', { name: 'Dr Afif tally and guidance' }),
+    ).not.toBeInTheDocument();
+
+    // Click/tap pins popover with Jump -> button and Close button
+    fireEvent.click(afifTrigger);
+    const jumpBtn = screen.getByRole('button', { name: 'Jump →' });
+    fireEvent.click(jumpBtn);
+    expect(onJumpToIssue).toHaveBeenCalledWith(issues[0]);
+    expect(
+      screen.queryByRole('dialog', { name: 'Dr Afif tally and guidance' }),
+    ).not.toBeInTheDocument();
+
+    // Re-open and close via X button
+    fireEvent.click(afifTrigger);
+    fireEvent.click(screen.getByRole('button', { name: 'Close member insights' }));
+    expect(
+      screen.queryByRole('dialog', { name: 'Dr Afif tally and guidance' }),
+    ).not.toBeInTheDocument();
   });
 });

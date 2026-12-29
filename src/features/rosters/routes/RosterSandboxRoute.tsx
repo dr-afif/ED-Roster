@@ -1350,6 +1350,27 @@ export function RosterSandboxRoute() {
               }
               selectedRangeKeys={fastSelectedRangeKeys}
               hideLegend
+              showMemberInsights
+              memberIssues={rulesOutput?.issues}
+              customSemantics={ruleConfig.semantics}
+              onJumpToIssue={(issue: RosterIssue) => {
+                const weekStart = issue.weekStart;
+                const targetDate =
+                  issue.date ||
+                  (weekStart
+                    ? (periodDates.find((d) => d >= weekStart) ?? periodDates[0])
+                    : undefined);
+                if (issue.staffId && targetDate) {
+                  const targetStaff = visibleStaffList.find((s) => s.id === issue.staffId);
+                  if (targetStaff) {
+                    const currentCode =
+                      sandbox.assignments[`${issue.staffId}:${targetDate}`]?.shiftCode;
+                    handleCellSelect(targetStaff, targetDate, currentCode);
+                  }
+                } else if (targetDate) {
+                  showToast(`Focused ${targetDate}`);
+                }
+              }}
               onSelectCell={handleCellSelect}
             />
 

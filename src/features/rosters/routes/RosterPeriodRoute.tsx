@@ -1514,6 +1514,26 @@ export function RosterPeriodRoute() {
     }
   };
 
+  const handleJumpToIssue = (issue: RosterIssue) => {
+    const weekStart = issue.weekStart;
+    const targetDate =
+      issue.date ||
+      (weekStart ? (periodDates.find((d) => d >= weekStart) ?? periodDates[0]) : undefined);
+    if (issue.staffId && targetDate) {
+      const targetStaff =
+        evaluatedStaffList.find((s) => s.id === issue.staffId) ??
+        staffList.find((s) => s.id === issue.staffId);
+      if (targetStaff) {
+        const currentCode = tableAssignments.find(
+          (a) => a.staffId === issue.staffId && a.dutyDate === targetDate,
+        )?.shiftCode;
+        handleCellSelect(targetStaff, targetDate, currentCode);
+      }
+    } else if (targetDate) {
+      showToast(`Focused ${targetDate}`);
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* Desktop Top Header Row (Hidden on Mobile — Mobile app bar already shows "Roster" + PDF icon) */}
@@ -2180,6 +2200,11 @@ export function RosterPeriodRoute() {
             requests={enrichedDisplay.requests}
             amendedCellKeys={amendedCellKeys}
             hideLegend
+            showMemberInsights={isOwner}
+            goffByStaff={isOwner ? goffByStaff : undefined}
+            memberIssues={isOwner ? rulesOutput?.issues : undefined}
+            customSemantics={ruleConfig.semantics}
+            onJumpToIssue={isOwner ? handleJumpToIssue : undefined}
             onSelectCell={handleCellSelect}
             onBlockedEditTap={() => showToast('Tap "Edit Roster" to edit')}
           />
@@ -2293,30 +2318,7 @@ export function RosterPeriodRoute() {
               </div>
 
               {rulesOutput ? (
-                <RosterIssuesPanel
-                  issues={rulesOutput.issues}
-                  onSelectIssue={(issue: RosterIssue) => {
-                    const weekStart = issue.weekStart;
-                    const targetDate =
-                      issue.date ||
-                      (weekStart
-                        ? (periodDates.find((d) => d >= weekStart) ?? periodDates[0])
-                        : undefined);
-                    if (issue.staffId && targetDate) {
-                      const targetStaff =
-                        evaluatedStaffList.find((s) => s.id === issue.staffId) ??
-                        staffList.find((s) => s.id === issue.staffId);
-                      if (targetStaff) {
-                        const currentCode = tableAssignments.find(
-                          (a) => a.staffId === issue.staffId && a.dutyDate === targetDate,
-                        )?.shiftCode;
-                        handleCellSelect(targetStaff, targetDate, currentCode);
-                      }
-                    } else if (targetDate) {
-                      showToast(`Focused ${targetDate}`);
-                    }
-                  }}
-                />
+                <RosterIssuesPanel issues={rulesOutput.issues} onSelectIssue={handleJumpToIssue} />
               ) : null}
 
               {periodRow ? (
