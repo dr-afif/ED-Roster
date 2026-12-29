@@ -25,6 +25,7 @@ import {
   useShiftSemanticsQuery,
   useStaffingThresholdsQuery,
 } from '../data/rosterQueries';
+import { computeLiveGhkaByStaff } from '../domain/ghkaLive';
 import { evaluateRosterRules, getDatesInRange } from '../domain/rulesEngine';
 import { deriveTallyThresholds, reconcileStaffingThresholds } from '../domain/thresholds';
 import {
@@ -415,6 +416,17 @@ export function RosterSandboxRoute() {
       configuration: ruleConfig,
     });
   }, [sandboxPeriod, visibleStaffList, assignmentsList, publicHolidays, ruleConfig]);
+
+  const sandboxGhkaByStaff = useMemo(() => {
+    if (visibleStaffList.length === 0) return undefined;
+    return computeLiveGhkaByStaff({
+      periodStart: periodDates[0] ?? '',
+      periodEnd: periodDates[periodDates.length - 1] ?? '',
+      staffList: visibleStaffList,
+      currentAssignments: assignmentsList,
+      holidays: publicHolidays as PublicHolidayEntry[],
+    });
+  }, [periodDates, visibleStaffList, assignmentsList, publicHolidays]);
 
   // History helpers
   const commitAssignmentsChange = useCallback(
@@ -1351,6 +1363,7 @@ export function RosterSandboxRoute() {
               selectedRangeKeys={fastSelectedRangeKeys}
               hideLegend
               showMemberInsights
+              ghkaByStaff={sandboxGhkaByStaff}
               memberIssues={rulesOutput?.issues}
               customSemantics={ruleConfig.semantics}
               onJumpToIssue={(issue: RosterIssue) => {

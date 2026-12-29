@@ -4,6 +4,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { RosterCalendarView } from '../components/RosterCalendarView';
 import { RosterGrid } from '../components/RosterGrid';
 import { RosterTallyTables } from '../components/RosterTallyTables';
+import { computeLiveGhkaByStaff } from '../domain/ghkaLive';
 import { sortStaffByWorkMode, type RosterIssue, type StaffRosterIdentity } from '../domain/types';
 
 describe('RosterCalendarView (Duty Timetable & EP Coverage)', () => {
@@ -732,6 +733,37 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     expect(screen.getByTitle('Alert: Below AM minimum of 2')).toBeInTheDocument();
     expect(screen.queryByTitle('Alert: Below AM minimum of 1')).toBeNull();
   });
+
+  it('toggles Shift Distribution Tally sticky-bottom docking via Pin to Bottom / Unpin', () => {
+    render(
+      <MemoryRouter>
+        <RosterTallyTables
+          periodDates={periodDates}
+          staffList={staffList}
+          assignments={assignments}
+        />
+      </MemoryRouter>,
+    );
+
+    const pinBtn = screen.getByRole('button', { name: 'Pin to Bottom' });
+    expect(pinBtn).toHaveAttribute('aria-pressed', 'false');
+    expect(document.querySelector('[data-pinned-bottom="true"]')).toBeNull();
+
+    fireEvent.click(pinBtn);
+
+    const unpinBtn = screen.getByRole('button', { name: 'Unpin' });
+    expect(unpinBtn).toHaveAttribute('aria-pressed', 'true');
+    const pinnedCard = document.querySelector('[data-pinned-bottom="true"]');
+    expect(pinnedCard).not.toBeNull();
+    expect(pinnedCard?.className).toContain('fixed');
+
+    fireEvent.click(unpinBtn);
+    expect(screen.getByRole('button', { name: 'Pin to Bottom' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+    expect(document.querySelector('[data-pinned-bottom="true"]')).toBeNull();
+  });
 });
 
 describe('RosterGrid (Per-Individual Tally & Guidance Popover)', () => {
@@ -861,5 +893,79 @@ describe('RosterGrid (Per-Individual Tally & Guidance Popover)', () => {
     expect(
       screen.queryByRole('dialog', { name: 'Dr Afif tally and guidance' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('computes live GHKA balance from opening balance, prior published rosters, and live edits, and renders it in the name popover', () => {
+    const ghkaMap = computeLiveGhkaByStaff({
+      periodStart: '2027-01-01',
+      periodEnd: '2027-01-31',
+      staffList,
+      openingBalances: [{ staffId: 1, openingBalance: 1 }],
+      publishedAssignments: [
+        // Prior Dec 2026: worked Christmas Day (+1), took 1 GHKA (-1), and took HKA on Dec 11 (0)
+        { staffId: 1, dutyDate: '2026-12-11', shiftCode: 'HKA' },
+        { staffId: 1, dutyDate: '2026-12-25', shiftCode: 'AM (X)' },
+        { staffId: 1, dutyDate: '2026-12-28', shiftCode: 'GHKA' },
+        // Duplicate row for current period should be ignored in prior baseline
+        { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM' },
+      ],
+      currentAssignments: [
+        // Current Jan 2027 live edits: worked New Year's Day (+1), took 2 GHKA (-2)
+        { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM (X)' },
+        { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'GHKA (S)' },
+        { staffId: 1, dutyDate: '2027-01-03', shiftCode: 'GHKA' },
+        // Dr Siti: only took 1 GHKA with 0 base -> -1 balance
+        { staffId: 2, dutyDate: '2027-01-02', shiftCode: 'GHKA' },
+      ],
+      holidays: [
+        { date: '2026-12-11', name: "Sultan of Selangor's Birthday" },
+        { date: '2026-12-25', name: 'Christmas Day' },
+        { date: '2027-01-01', name: "New Year's Day" },
+      ],
+    });
+
+    const afifGhka = ghkaMap.get(1);
+    expect(afifGhka?.baseBalance).toBe(1); // 1 opening + 1 Dec PH - 1 Dec GHKA
+    expect(afifGhka?.earnedThisMonth).toBe(1);
+    expect(afifGhka?.usedThisMonth).toBe(2);
+    expect(afifGhka?.balance).toBe(-1); // 1 - 2 (Jan PH credit only usable in future months)
+    expect(afifGhka?.earnedDetails).toEqual([
+      {
+        kind: 'earned',
+        amount: 1,
+        dateLabel: '01-01-2027',
+        reason: "New Year's Day (AM (X))",
+      },
+    ]);
+    expect(afifGhka?.usedDetails).toHaveLength(2);
+    expect(ghkaMap.get(2)?.balance).toBe(-1);
+
+    render(
+      <RosterGrid
+        periodDates={periodDates}
+        staffList={staffList}
+        assignments={[
+          { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM (X)' },
+          { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'GHKA (S)' },
+          { staffId: 1, dutyDate: '2027-01-03', shiftCode: 'GHKA' },
+        ]}
+        shiftDefinitions={[]}
+        holidays={[{ date: '2027-01-01', name: "New Year's Day" }]}
+        isEditable
+        isTableEditEnabled
+        showMemberInsights
+        ghkaByStaff={ghkaMap}
+        onSelectCell={vi.fn()}
+      />,
+    );
+
+    fireEvent.mouseEnter(
+      screen.getByRole('button', { name: 'Inspect Dr Afif tally and guidance' }),
+    );
+    expect(screen.getByText(/GHKA Base:/i)).toBeInTheDocument();
+    expect(screen.getByText(/For future months/i)).toBeInTheDocument();
+    expect(screen.getByText("New Year's Day (AM (X))")).toBeInTheDocument();
+    expect(screen.getByText('01-01-2027')).toBeInTheDocument();
+    expect(screen.getByText('GHKA (S) shift')).toBeInTheDocument();
   });
 });

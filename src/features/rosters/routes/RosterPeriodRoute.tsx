@@ -56,6 +56,7 @@ import {
   useDeleteDraftAssignmentMutation,
   useDeleteGoffOpeningBalanceMutation,
   useDraftAssignmentsQuery,
+  useGhkaOpeningBalancesQuery,
   useGoffLedgerQuery,
   usePeriodShiftRequestsQuery,
   usePlannedAssignmentsQuery,
@@ -63,6 +64,7 @@ import {
   usePriorPeriodsHistoryQuery,
   usePublicHolidaysQuery,
   usePublishRosterMutation,
+  usePublishedPhAssignmentsQuery,
   useRosterEpAssignmentsQuery,
   useRosterPeriodQuery,
   useRosterStaffQuery,
@@ -79,6 +81,7 @@ import {
   useUpsertGoffOpeningBalanceMutation,
 } from '../data/rosterQueries';
 import { computeCurrentAssignments } from '../domain/amendments';
+import { computeLiveGhkaByStaff } from '../domain/ghkaLive';
 import {
   computePeriodGoffPosition,
   computePriorPeriodGoffActivity,
@@ -309,6 +312,8 @@ export function RosterPeriodRoute() {
     allRosterPeriods,
   );
   const { data: goffLedgerEntries = [] } = useGoffLedgerQuery();
+  const { data: ghkaOpeningBalancesRaw = [] } = useGhkaOpeningBalancesQuery(isOwner);
+  const { data: publishedPhAssignmentsRaw = [] } = usePublishedPhAssignmentsQuery(isOwner);
 
   // Mutations
   const periodId = periodRow?.id ?? 0;
@@ -831,6 +836,35 @@ export function RosterPeriodRoute() {
     goffBreakdownsByStaff,
     rulesOutput?.goffProjections,
     accruedGoffCandidates,
+  ]);
+
+  const ghkaByStaff = useMemo(() => {
+    if (!isOwner || evaluatedStaffList.length === 0) return undefined;
+    return computeLiveGhkaByStaff({
+      periodStart: domainPeriod.periodStart,
+      periodEnd: domainPeriod.periodEnd,
+      staffList: evaluatedStaffList,
+      currentAssignments: tableAssignments,
+      publishedAssignments: publishedPhAssignmentsRaw.map((r) => ({
+        staffId: r.staff_id,
+        dutyDate: r.duty_date,
+        shiftCode: r.shift_code,
+      })),
+      openingBalances: ghkaOpeningBalancesRaw.map((ob) => ({
+        staffId: ob.staff_id,
+        openingBalance: ob.opening_balance,
+      })),
+      holidays: publicHolidays as PublicHolidayEntry[],
+    });
+  }, [
+    isOwner,
+    evaluatedStaffList,
+    domainPeriod.periodStart,
+    domainPeriod.periodEnd,
+    tableAssignments,
+    publishedPhAssignmentsRaw,
+    ghkaOpeningBalancesRaw,
+    publicHolidays,
   ]);
 
   const handleSaveError = useCallback(
@@ -2202,6 +2236,7 @@ export function RosterPeriodRoute() {
             hideLegend
             showMemberInsights={isOwner}
             goffByStaff={isOwner ? goffByStaff : undefined}
+            ghkaByStaff={isOwner ? ghkaByStaff : undefined}
             memberIssues={isOwner ? rulesOutput?.issues : undefined}
             customSemantics={ruleConfig.semantics}
             onJumpToIssue={isOwner ? handleJumpToIssue : undefined}

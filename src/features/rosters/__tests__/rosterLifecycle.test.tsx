@@ -51,6 +51,8 @@ vi.mock('../data/rosterQueries', () => ({
     isLoading: false,
   }),
   useGoffLedgerQuery: () => ({ data: [], isLoading: false }),
+  useGhkaOpeningBalancesQuery: () => ({ data: [], isLoading: false }),
+  usePublishedPhAssignmentsQuery: () => ({ data: [], isLoading: false }),
   useUpdateRosterPeriodMemoMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useUpsertGoffOpeningBalanceMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useDeleteGoffOpeningBalanceMutation: () => ({ mutate: vi.fn(), isPending: false }),

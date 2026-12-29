@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { getShiftToneClasses, stripShiftModifiers } from '@/shared/ui';
 import type { ShiftDefinitionRow } from '../data/rosterQueries';
+import type { MemberGhkaSummary } from '../domain/ghkaLive';
 import { computeMemberShiftTallies } from '../domain/memberTallies';
 import {
   getMoWorkMode,
@@ -46,6 +47,7 @@ export interface RosterGridProps {
   hideLegend?: boolean;
   showMemberInsights?: boolean;
   goffByStaff?: ReadonlyMap<number, MemberGoffSummary>;
+  ghkaByStaff?: ReadonlyMap<number, MemberGhkaSummary>;
   memberIssues?: readonly RosterIssue[];
   customSemantics?: readonly ShiftSemanticDefinition[];
   onJumpToIssue?: (issue: RosterIssue) => void;
@@ -113,6 +115,7 @@ export function RosterGrid({
   hideLegend = false,
   showMemberInsights = false,
   goffByStaff,
+  ghkaByStaff,
   memberIssues,
   customSemantics,
   onJumpToIssue,
@@ -612,6 +615,7 @@ export function RosterGrid({
             const isHighNight = stats.night >= 7;
             const isLowWorked = stats.totalWorked > 0 && stats.totalWorked < 15;
             const g = goffByStaff?.get(staff.id);
+            const ghka = ghkaByStaff?.get(staff.id);
             const staffIssues = issuesByStaff.get(staff.id) ?? [];
             const errCount = staffIssues.filter((i) => i.severity === 'error').length;
             const warnCount = staffIssues.filter((i) => i.severity === 'warning').length;
@@ -834,6 +838,73 @@ export function RosterGrid({
                                 `${c.kind === 'earned' ? '+' : '-'}${c.amount} (${c.dateLabel})`,
                             )
                             .join(', ')}
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : null}
+
+                  {/* Live GHKA Summary */}
+                  {ghka ? (
+                    <div className="rounded-xl border border-[#CCFBF1] bg-[#F0FDFA]/70 p-2 space-y-1">
+                      <div className="flex items-center justify-between text-[10px] font-bold text-[#57534E]">
+                        <span>
+                          GHKA Base: <strong className="text-[#18181B]">{ghka.baseBalance}</strong>{' '}
+                          <span className="text-[9px] text-[#0F766E]">(Live)</span>
+                        </span>
+                        <span>
+                          Balance:{' '}
+                          <strong
+                            className={
+                              ghka.balance < 0
+                                ? 'text-[#B91C1C]'
+                                : ghka.balance > 0
+                                  ? 'text-[#047857]'
+                                  : 'text-[#57534E]'
+                            }
+                          >
+                            {ghka.balance > 0 ? `+${ghka.balance}` : ghka.balance}
+                          </strong>
+                        </span>
+                      </div>
+                      {ghka.usedDetails.length > 0 ? (
+                        <ul className="space-y-0.5 text-[10px]">
+                          {ghka.usedDetails.map((item, idx) => (
+                            <li
+                              key={`ghka-u-${idx}-${item.dateLabel}`}
+                              className="flex items-start justify-between gap-2"
+                            >
+                              <span className="text-[#18181B]">
+                                <strong>{item.dateLabel}</strong> ·{' '}
+                                <span className="text-[#78716C]">{item.reason}</span>
+                              </span>
+                              <span className="shrink-0 font-extrabold text-[#BE123C]">
+                                -{item.amount}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      {ghka.earnedDetails.length > 0 ? (
+                        <div className="border-t border-[#CCFBF1] pt-1 space-y-0.5 text-[9.5px]">
+                          <div className="font-bold text-[#0F766E]">
+                            For future months (+{ghka.earnedThisMonth}, not usable this month):
+                          </div>
+                          <ul className="space-y-0.5 text-[10px]">
+                            {ghka.earnedDetails.map((item, idx) => (
+                              <li
+                                key={`ghka-e-${idx}-${item.dateLabel}`}
+                                className="flex items-start justify-between gap-2"
+                              >
+                                <span className="text-[#18181B]">
+                                  <strong>{item.dateLabel}</strong> ·{' '}
+                                  <span className="text-[#78716C]">{item.reason}</span>
+                                </span>
+                                <span className="shrink-0 font-extrabold text-[#047857]">
+                                  +{item.amount}
+                                </span>
+                              </li>
+                            ))}
+                          </ul>
                         </div>
                       ) : null}
                     </div>

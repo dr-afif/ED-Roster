@@ -5,6 +5,8 @@ import {
   ChevronDown,
   ChevronRight,
   Pencil,
+  Pin,
+  PinOff,
   RotateCcw,
   Settings2,
   SlidersHorizontal,
@@ -108,6 +110,37 @@ export function RosterTallyTables({
   } | null>(null);
   const goffPopoverRef = useRef<HTMLDivElement | null>(null);
   const activeGoffPopover = pinnedGoffPopover ?? hoveredGoffPopover;
+  const [isPinnedBottom, setIsPinnedBottom] = useState(false);
+  const tallySlotRef = useRef<HTMLDivElement | null>(null);
+  const tallyCardRef = useRef<HTMLDivElement | null>(null);
+  const [dockBounds, setDockBounds] = useState<{ left: number; width: number } | null>(null);
+  const [dockHeight, setDockHeight] = useState<number>(0);
+
+  useEffect(() => {
+    if (!isPinnedBottom) return;
+    const syncDockGeometry = () => {
+      const slotRect = tallySlotRef.current?.getBoundingClientRect();
+      if (slotRect && slotRect.width > 0) {
+        setDockBounds({ left: slotRect.left, width: slotRect.width });
+      }
+      if (tallyCardRef.current) {
+        setDockHeight(tallyCardRef.current.offsetHeight);
+      }
+    };
+    syncDockGeometry();
+
+    const observer =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncDockGeometry) : null;
+    if (observer) {
+      if (tallySlotRef.current) observer.observe(tallySlotRef.current);
+      if (tallyCardRef.current) observer.observe(tallyCardRef.current);
+    }
+    window.addEventListener('resize', syncDockGeometry);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', syncDockGeometry);
+    };
+  }, [isPinnedBottom, showSettings]);
 
   useEffect(() => {
     if (!pinnedGoffPopover) return;
@@ -198,301 +231,345 @@ export function RosterTallyTables({
   return (
     <div className="space-y-3 pt-1">
       {/* 1. Daily Shift Distribution Tally */}
-      <div className="overflow-hidden rounded-[22px] border border-[#E7E5E4] bg-white shadow-[0_6px_22px_-6px_rgba(28,25,23,0.07)]">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] bg-[#FAFAF9] px-4 py-2.5">
-          <div className="flex flex-wrap items-baseline gap-2">
-            <span className="text-[13px] font-extrabold text-[#1C1917]">
-              📊 Shift Distribution Tally
-            </span>
-            <span className="text-[11px] font-semibold text-[#78716C]">
-              · Daily duty staffing totals &amp; alert guidance
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowSettings(!showSettings)}
-            className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
-              showSettings
-                ? 'bg-[#18181B] text-white border-[#18181B]'
-                : 'bg-white text-[#57534E] border-[#E7E5E4] hover:border-stone-400'
-            }`}
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span>Alert Thresholds</span>
-          </button>
-        </div>
-
-        {/* Thresholds Config Panel (Persisted & Synced to Rules & Policies) */}
-        {showSettings ? (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="inline-flex items-center gap-1.5 font-extrabold text-[#92400E]">
-                <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>Guidance Thresholds:</span>
+      <div ref={tallySlotRef}>
+        {isPinnedBottom ? (
+          <div style={{ height: dockHeight || undefined }} aria-hidden="true" />
+        ) : null}
+        <div
+          ref={tallyCardRef}
+          data-pinned-bottom={isPinnedBottom ? 'true' : undefined}
+          style={
+            isPinnedBottom
+              ? dockBounds && dockBounds.width > 0
+                ? { left: `${dockBounds.left}px`, width: `${dockBounds.width}px` }
+                : { left: '12px', right: '12px' }
+              : undefined
+          }
+          className={
+            isPinnedBottom
+              ? 'fixed bottom-[76px] lg:bottom-2 z-[35] max-h-[45dvh] overflow-y-auto rounded-[20px] border border-[#0F766E]/45 bg-white/98 backdrop-blur-xs shadow-[0_-12px_32px_-6px_rgba(24,24,27,0.24)]'
+              : 'overflow-hidden rounded-[22px] border border-[#E7E5E4] bg-white shadow-[0_6px_22px_-6px_rgba(28,25,23,0.07)]'
+          }
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E7E5E4] bg-[#FAFAF9] px-4 py-2.5">
+            <div className="flex flex-wrap items-baseline gap-2">
+              <span className="text-[13px] font-extrabold text-[#1C1917]">
+                📊 Shift Distribution Tally
               </span>
-              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
-                <span>AM Min</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={draftThresholds.amMin}
-                  onChange={(e) => updateDraftField('amMin', e.target.value)}
-                  className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
-                />
-              </label>
-              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
-                <span>PM Min</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={draftThresholds.pmMin}
-                  onChange={(e) => updateDraftField('pmMin', e.target.value)}
-                  className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
-                />
-              </label>
-              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
-                <span>Night Min</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={draftThresholds.nightMin}
-                  onChange={(e) => updateDraftField('nightMin', e.target.value)}
-                  className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
-                />
-              </label>
-              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
-                <span>Night Max</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={draftThresholds.nightMax}
-                  onChange={(e) => updateDraftField('nightMax', e.target.value)}
-                  className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
-                />
-              </label>
-              <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
-                <span>Leave Max</span>
-                <input
-                  type="number"
-                  min="0"
-                  value={draftThresholds.totalLeaveMax}
-                  onChange={(e) => updateDraftField('totalLeaveMax', e.target.value)}
-                  className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
-                />
-              </label>
+              <span className="text-[11px] font-semibold text-[#78716C]">
+                · Daily duty staffing totals &amp; alert guidance
+              </span>
             </div>
-
-            <div className="flex items-center gap-2">
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
-                  isDirty ? 'tone-am' : 'tone-leave'
-                }`}
-              >
-                {isDirty ? 'Unsaved edits' : 'Synced ✓'}
-              </span>
-              <Link
-                to="/admin/rules"
-                className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#57534E] hover:border-stone-400 hover:text-[#18181B]"
-              >
-                Rules &amp; Policies ↗
-              </Link>
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 type="button"
-                disabled={isSavingThresholds}
-                onClick={() => void handleSaveThresholds()}
-                className="rounded-full bg-[#0F766E] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#115E59] disabled:opacity-60 cursor-pointer"
+                aria-pressed={isPinnedBottom}
+                onClick={() => setIsPinnedBottom((prev) => !prev)}
+                title={
+                  isPinnedBottom
+                    ? 'Unpin Shift Distribution Tally back to inline position'
+                    : 'Pin Shift Distribution Tally to the bottom of the screen while scrolling'
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
+                  isPinnedBottom
+                    ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                    : 'bg-white text-[#57534E] border-[#E7E5E4] hover:border-stone-400'
+                }`}
               >
-                {isSavingThresholds ? 'Saving...' : 'Save'}
+                {isPinnedBottom ? (
+                  <PinOff className="h-3.5 w-3.5" />
+                ) : (
+                  <Pin className="h-3.5 w-3.5" />
+                )}
+                <span>{isPinnedBottom ? 'Unpin' : 'Pin to Bottom'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowSettings(!showSettings)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold transition cursor-pointer ${
+                  showSettings
+                    ? 'bg-[#18181B] text-white border-[#18181B]'
+                    : 'bg-white text-[#57534E] border-[#E7E5E4] hover:border-stone-400'
+                }`}
+              >
+                <Settings2 className="h-3.5 w-3.5" />
+                <span>Alert Thresholds</span>
               </button>
             </div>
           </div>
-        ) : null}
 
-        {/* Tally Matrix */}
-        <div className="overflow-x-auto lg:overflow-hidden">
-          <table className="w-max min-w-full lg:w-full lg:table-fixed border-collapse text-center text-[10px]">
-            <thead>
-              <tr className="border-b border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] font-extrabold">
-                <th className="sticky left-0 z-10 w-[108px] min-w-[98px] bg-[#FAF8F5] px-2.5 py-2 text-center border-r border-[#E7E5E4]">
-                  Bucket
-                </th>
-                {periodDates.map((date) => {
-                  const dayNum = parseInt(date.slice(8, 10), 10);
-                  const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-                  return (
-                    <th
-                      key={date}
-                      className={`min-w-[26px] lg:min-w-0 py-1.5 px-0.5 text-center font-extrabold ${
-                        isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'
-                      }`}
-                    >
-                      {dayNum}
-                    </th>
-                  );
-                })}
-              </tr>
-            </thead>
-            <tbody className="text-[10px]">
-              {/* Row AM */}
-              <tr className="border-b border-[#F4EFE6]">
-                <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#9A3412] border-r border-[#E7E5E4] whitespace-nowrap">
-                  <span>☀️ AM (≥{thresholds.amMin})</span>
-                  <span className="sr-only">AM Shift</span>
-                </td>
-                {periodDates.map((date) => {
-                  const count = dailyTally.get(date)?.am ?? 0;
-                  const amMin = getDayBucketThreshold(date, 'am').min;
-                  const isBelow = count < amMin;
-                  const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-                  return (
-                    <td
-                      key={date}
-                      className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
-                        isBelow ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
-                      } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
-                      title={isBelow ? `Alert: Below AM minimum of ${amMin}` : undefined}
-                    >
-                      {count}
-                      {isBelow ? '⚠' : ''}
-                    </td>
-                  );
-                })}
-              </tr>
+          {/* Thresholds Config Panel (Persisted & Synced to Rules & Policies) */}
+          {showSettings ? (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#FDE68A] bg-[#FFFBEB] px-4 py-2.5 text-xs">
+              <div className="flex flex-wrap items-center gap-3">
+                <span className="inline-flex items-center gap-1.5 font-extrabold text-[#92400E]">
+                  <SlidersHorizontal className="h-3.5 w-3.5" />
+                  <span>Guidance Thresholds:</span>
+                </span>
+                <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
+                  <span>AM Min</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={draftThresholds.amMin}
+                    onChange={(e) => updateDraftField('amMin', e.target.value)}
+                    className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
+                  <span>PM Min</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={draftThresholds.pmMin}
+                    onChange={(e) => updateDraftField('pmMin', e.target.value)}
+                    className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
+                  <span>Night Min</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={draftThresholds.nightMin}
+                    onChange={(e) => updateDraftField('nightMin', e.target.value)}
+                    className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
+                  <span>Night Max</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={draftThresholds.nightMax}
+                    onChange={(e) => updateDraftField('nightMax', e.target.value)}
+                    className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
+                  />
+                </label>
+                <label className="inline-flex items-center gap-1 text-[11px] font-bold text-[#78716C]">
+                  <span>Leave Max</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={draftThresholds.totalLeaveMax}
+                    onChange={(e) => updateDraftField('totalLeaveMax', e.target.value)}
+                    className="h-7 w-11 rounded-md border border-[#D6D3D1] bg-white px-1.5 text-center text-xs font-extrabold text-[#1C1917]"
+                  />
+                </label>
+              </div>
 
-              {/* Row PM */}
-              <tr className="border-b border-[#F4EFE6]">
-                <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#0F766E] border-r border-[#E7E5E4] whitespace-nowrap">
-                  <span>🌇 PM (≥{thresholds.pmMin})</span>
-                  <span className="sr-only">PM Shift</span>
-                </td>
-                {periodDates.map((date) => {
-                  const count = dailyTally.get(date)?.pm ?? 0;
-                  const pmMin = getDayBucketThreshold(date, 'pm').min;
-                  const isBelow = count < pmMin;
-                  const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-                  return (
-                    <td
-                      key={date}
-                      className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
-                        isBelow ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
-                      } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
-                      title={isBelow ? `Alert: Below PM minimum of ${pmMin}` : undefined}
-                    >
-                      {count}
-                      {isBelow ? '⚠' : ''}
-                    </td>
-                  );
-                })}
-              </tr>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-extrabold ${
+                    isDirty ? 'tone-am' : 'tone-leave'
+                  }`}
+                >
+                  {isDirty ? 'Unsaved edits' : 'Synced ✓'}
+                </span>
+                <Link
+                  to="/admin/rules"
+                  className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-1 text-[10.5px] font-bold text-[#57534E] hover:border-stone-400 hover:text-[#18181B]"
+                >
+                  Rules &amp; Policies ↗
+                </Link>
+                <button
+                  type="button"
+                  disabled={isSavingThresholds}
+                  onClick={() => void handleSaveThresholds()}
+                  className="rounded-full bg-[#0F766E] px-3 py-1 text-[11px] font-extrabold text-white hover:bg-[#115E59] disabled:opacity-60 cursor-pointer"
+                >
+                  {isSavingThresholds ? 'Saving...' : 'Save'}
+                </button>
+              </div>
+            </div>
+          ) : null}
 
-              {/* Row Night */}
-              <tr className="border-b border-[#F4EFE6]">
-                <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#3730A3] border-r border-[#E7E5E4] whitespace-nowrap">
-                  <span>
-                    🌙 Night ({thresholds.nightMin}–{thresholds.nightMax})
-                  </span>
-                  <span className="sr-only">Night Duty</span>
-                </td>
-                {periodDates.map((date) => {
-                  const count = dailyTally.get(date)?.night ?? 0;
-                  const nightLim = getDayBucketThreshold(date, 'night');
-                  const isBelow = count < nightLim.min;
-                  const isAbove = count > nightLim.max;
-                  const isAlert = isBelow || isAbove;
-                  const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-                  return (
-                    <td
-                      key={date}
-                      className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
-                        isAlert ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
-                      } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
-                      title={
-                        isBelow
-                          ? `Alert: Below Night minimum of ${nightLim.min}`
-                          : isAbove
-                            ? `Alert: Exceeds Night maximum of ${nightLim.max}`
+          {/* Tally Matrix */}
+          <div className="overflow-x-auto lg:overflow-hidden">
+            <table className="w-max min-w-full lg:w-full lg:table-fixed border-collapse text-center text-[10px]">
+              <thead>
+                <tr className="border-b border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] font-extrabold">
+                  <th className="sticky left-0 z-10 w-[108px] min-w-[98px] bg-[#FAF8F5] px-2.5 py-2 text-center border-r border-[#E7E5E4]">
+                    Bucket
+                  </th>
+                  {periodDates.map((date) => {
+                    const dayNum = parseInt(date.slice(8, 10), 10);
+                    const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+                    return (
+                      <th
+                        key={date}
+                        className={`min-w-[26px] lg:min-w-0 py-1.5 px-0.5 text-center font-extrabold ${
+                          isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'
+                        }`}
+                      >
+                        {dayNum}
+                      </th>
+                    );
+                  })}
+                </tr>
+              </thead>
+              <tbody className="text-[10px]">
+                {/* Row AM */}
+                <tr className="border-b border-[#F4EFE6]">
+                  <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#9A3412] border-r border-[#E7E5E4] whitespace-nowrap">
+                    <span>☀️ AM (≥{thresholds.amMin})</span>
+                    <span className="sr-only">AM Shift</span>
+                  </td>
+                  {periodDates.map((date) => {
+                    const count = dailyTally.get(date)?.am ?? 0;
+                    const amMin = getDayBucketThreshold(date, 'am').min;
+                    const isBelow = count < amMin;
+                    const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+                    return (
+                      <td
+                        key={date}
+                        className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
+                          isBelow ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
+                        } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
+                        title={isBelow ? `Alert: Below AM minimum of ${amMin}` : undefined}
+                      >
+                        {count}
+                        {isBelow ? '⚠' : ''}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row PM */}
+                <tr className="border-b border-[#F4EFE6]">
+                  <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#0F766E] border-r border-[#E7E5E4] whitespace-nowrap">
+                    <span>🌇 PM (≥{thresholds.pmMin})</span>
+                    <span className="sr-only">PM Shift</span>
+                  </td>
+                  {periodDates.map((date) => {
+                    const count = dailyTally.get(date)?.pm ?? 0;
+                    const pmMin = getDayBucketThreshold(date, 'pm').min;
+                    const isBelow = count < pmMin;
+                    const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+                    return (
+                      <td
+                        key={date}
+                        className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
+                          isBelow ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
+                        } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
+                        title={isBelow ? `Alert: Below PM minimum of ${pmMin}` : undefined}
+                      >
+                        {count}
+                        {isBelow ? '⚠' : ''}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row Night */}
+                <tr className="border-b border-[#F4EFE6]">
+                  <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#3730A3] border-r border-[#E7E5E4] whitespace-nowrap">
+                    <span>
+                      🌙 Night ({thresholds.nightMin}–{thresholds.nightMax})
+                    </span>
+                    <span className="sr-only">Night Duty</span>
+                  </td>
+                  {periodDates.map((date) => {
+                    const count = dailyTally.get(date)?.night ?? 0;
+                    const nightLim = getDayBucketThreshold(date, 'night');
+                    const isBelow = count < nightLim.min;
+                    const isAbove = count > nightLim.max;
+                    const isAlert = isBelow || isAbove;
+                    const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+                    return (
+                      <td
+                        key={date}
+                        className={`py-1.5 px-0.5 text-center font-extrabold tabular-nums ${
+                          isAlert ? 'bg-[#FEF2F2] text-[#DC2626]' : 'text-[#1C1917]'
+                        } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
+                        title={
+                          isBelow
+                            ? `Alert: Below Night minimum of ${nightLim.min}`
+                            : isAbove
+                              ? `Alert: Exceeds Night maximum of ${nightLim.max}`
+                              : undefined
+                        }
+                      >
+                        {count}
+                        {isAlert ? '⚠' : ''}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row Post Night */}
+                <tr className="border-b border-[#F4EFE6]">
+                  <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#6D28D9] border-r border-[#E7E5E4] whitespace-nowrap">
+                    <span>😴 Post Night (PN)</span>
+                    <span className="sr-only">Post Night</span>
+                  </td>
+                  {periodDates.map((date) => {
+                    const count = dailyTally.get(date)?.pn ?? 0;
+                    const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+                    return (
+                      <td
+                        key={date}
+                        className={`py-1.5 px-0.5 text-center font-bold tabular-nums text-[#57534E] ${
+                          isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'
+                        }`}
+                      >
+                        {count}
+                      </td>
+                    );
+                  })}
+                </tr>
+
+                {/* Row Total Leave */}
+                <tr className="border-b border-[#F4EFE6]">
+                  <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#166534] border-r border-[#E7E5E4] whitespace-nowrap">
+                    <span>🌴 Leave (≤{thresholds.totalLeaveMax})</span>
+                    <span className="sr-only">Total Leave</span>
+                  </td>
+                  {periodDates.map((date) => {
+                    const count = dailyTally.get(date)?.leave ?? 0;
+                    const isAbove = count > thresholds.totalLeaveMax;
+                    const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+                    return (
+                      <td
+                        key={date}
+                        className={`py-1.5 px-0.5 text-center font-bold tabular-nums ${
+                          isAbove ? 'bg-[#FFF1F2] text-[#BE123C]' : 'text-[#57534E]'
+                        } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
+                        title={
+                          isAbove
+                            ? `Alert: Exceeds Total Leave maximum of ${thresholds.totalLeaveMax}`
                             : undefined
-                      }
-                    >
-                      {count}
-                      {isAlert ? '⚠' : ''}
-                    </td>
-                  );
-                })}
-              </tr>
+                        }
+                      >
+                        {count}
+                      </td>
+                    );
+                  })}
+                </tr>
 
-              {/* Row Post Night */}
-              <tr className="border-b border-[#F4EFE6]">
-                <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#6D28D9] border-r border-[#E7E5E4] whitespace-nowrap">
-                  <span>😴 Post Night (PN)</span>
-                  <span className="sr-only">Post Night</span>
-                </td>
-                {periodDates.map((date) => {
-                  const count = dailyTally.get(date)?.pn ?? 0;
-                  const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-                  return (
-                    <td
-                      key={date}
-                      className={`py-1.5 px-0.5 text-center font-bold tabular-nums text-[#57534E] ${
-                        isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'
-                      }`}
-                    >
-                      {count}
-                    </td>
-                  );
-                })}
-              </tr>
-
-              {/* Row Total Leave */}
-              <tr className="border-b border-[#F4EFE6]">
-                <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-extrabold text-[#166534] border-r border-[#E7E5E4] whitespace-nowrap">
-                  <span>🌴 Leave (≤{thresholds.totalLeaveMax})</span>
-                  <span className="sr-only">Total Leave</span>
-                </td>
-                {periodDates.map((date) => {
-                  const count = dailyTally.get(date)?.leave ?? 0;
-                  const isAbove = count > thresholds.totalLeaveMax;
-                  const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-                  return (
-                    <td
-                      key={date}
-                      className={`py-1.5 px-0.5 text-center font-bold tabular-nums ${
-                        isAbove ? 'bg-[#FFF1F2] text-[#BE123C]' : 'text-[#57534E]'
-                      } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
-                      title={
-                        isAbove
-                          ? `Alert: Exceeds Total Leave maximum of ${thresholds.totalLeaveMax}`
-                          : undefined
-                      }
-                    >
-                      {count}
-                    </td>
-                  );
-                })}
-              </tr>
-
-              {/* Row Unassigned */}
-              <tr>
-                <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-bold text-[#78716C] border-r border-[#E7E5E4] whitespace-nowrap">
-                  ○ Unassigned
-                </td>
-                {periodDates.map((date) => {
-                  const count = dailyTally.get(date)?.empty ?? 0;
-                  const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
-                  return (
-                    <td
-                      key={date}
-                      className={`py-1.5 px-0.5 text-center font-bold tabular-nums ${
-                        count > 0 ? 'text-[#D97706]' : 'text-[#A8A29E]'
-                      } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
-                    >
-                      {count}
-                    </td>
-                  );
-                })}
-              </tr>
-            </tbody>
-          </table>
+                {/* Row Unassigned */}
+                <tr>
+                  <td className="sticky left-0 z-10 bg-white px-2 py-1.5 text-center font-bold text-[#78716C] border-r border-[#E7E5E4] whitespace-nowrap">
+                    ○ Unassigned
+                  </td>
+                  {periodDates.map((date) => {
+                    const count = dailyTally.get(date)?.empty ?? 0;
+                    const isSunday = new Date(`${date}T00:00:00Z`).getUTCDay() === 0;
+                    return (
+                      <td
+                        key={date}
+                        className={`py-1.5 px-0.5 text-center font-bold tabular-nums ${
+                          count > 0 ? 'text-[#D97706]' : 'text-[#A8A29E]'
+                        } ${isSunday ? 'border-r-2 border-r-[#D6D3D1]' : 'border-r border-r-[#F4EFE6]'}`}
+                      >
+                        {count}
+                      </td>
+                    );
+                  })}
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </div>
 
