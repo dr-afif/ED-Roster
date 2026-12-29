@@ -10,6 +10,7 @@ import {
   useIsMobileViewport,
   useToast,
 } from '@/shared/ui';
+import { formatMalaysiaPhone } from '@/features/profiles';
 import { FormField } from '@/shared/forms';
 import {
   useStaffDirectoryQuery,
@@ -446,7 +447,7 @@ export function StaffDirectoryAdminRoute() {
         roster_name: rosterName,
         display_name: fullDisplayName,
         staff_group: encodeStaffGroup(inviteForm.role, inviteForm.workMode),
-        phone: inviteForm.phone.trim() || undefined,
+        phone: formatMalaysiaPhone(inviteForm.phone) || undefined,
         registration_number: regCombined || undefined,
         start_date: inviteForm.start_date || getTodayIso(),
       });
@@ -494,7 +495,7 @@ export function StaffDirectoryAdminRoute() {
       apc: creds.apc === '—' ? '' : creds.apc,
       hadTelegramTag: Boolean(member.staff_profile?.registration_number?.includes('| TG')),
       email: member.allowed_user?.email ?? member.staff_profile?.email ?? '',
-      phone: member.staff_profile?.phone ?? '',
+      phone: formatMalaysiaPhone(member.staff_profile?.phone ?? ''),
       staff_number: member.staff_profile?.staff_number ?? '',
       ic_number: member.staff_profile?.ic_number ?? '',
       active: isMemberActive(member),
@@ -634,7 +635,7 @@ export function StaffDirectoryAdminRoute() {
         roster_name: editForm.roster_name.trim(),
         display_name: editForm.display_name.trim(),
         staff_group: encodeStaffGroup(editForm.role, editForm.workMode),
-        phone: editForm.phone.trim() || undefined,
+        phone: formatMalaysiaPhone(editForm.phone) || undefined,
         registration_number: regCombined || undefined,
         staff_number: editForm.staff_number.trim() || undefined,
         ic_number: editForm.ic_number.trim() || undefined,
@@ -769,7 +770,7 @@ export function StaffDirectoryAdminRoute() {
                         Phone
                       </div>
                       <div className="font-bold text-[#18181B]">
-                        {member.staff_profile?.phone || '—'}
+                        {formatMalaysiaPhone(member.staff_profile?.phone ?? '') || '—'}
                       </div>
                     </div>
                     <div>
@@ -952,7 +953,7 @@ export function StaffDirectoryAdminRoute() {
                     <div className="mt-0.5 flex flex-wrap items-center gap-1 text-[10px] font-semibold text-[#78716C]">
                       <span>
                         {creds.mmcDisplay !== '—' ? `MMC ${creds.mmcDisplay} · ` : ''}
-                        {member.staff_profile?.phone || '—'}
+                        {formatMalaysiaPhone(member.staff_profile?.phone ?? '') || '—'}
                       </span>
                       {isMoRole(r) && (
                         <span
@@ -1115,7 +1116,7 @@ export function StaffDirectoryAdminRoute() {
                     <td className="py-2.5 px-2 text-left font-bold text-[#57534E]">{creds.apc}</td>
                     <td className="py-2.5 px-2 text-left">
                       <div className="font-bold text-[#18181B]">
-                        {member.staff_profile?.phone || '—'}
+                        {formatMalaysiaPhone(member.staff_profile?.phone ?? '') || '—'}
                       </div>
                       <div
                         className={`text-[10px] font-bold ${
@@ -1600,10 +1601,13 @@ export function StaffDirectoryAdminRoute() {
                   </label>
                   <input
                     id="invite-phone"
-                    type="text"
+                    type="tel"
+                    inputMode="numeric"
                     value={inviteForm.phone}
-                    onChange={(e) => setInviteForm({ ...inviteForm, phone: e.target.value })}
-                    placeholder="012-3456789"
+                    onChange={(e) =>
+                      setInviteForm({ ...inviteForm, phone: formatMalaysiaPhone(e.target.value) })
+                    }
+                    placeholder="012-345 6789"
                     className="w-full rounded-[12px] border-[1.5px] border-[#E7E5E4] bg-white px-3 py-2 text-[12.5px] text-[#18181B] focus:border-[#0F766E] focus:outline-none"
                   />
                 </div>
@@ -1908,8 +1912,12 @@ export function StaffDirectoryAdminRoute() {
                 <input
                   id="edit-phone"
                   type="tel"
+                  inputMode="numeric"
                   value={editForm.phone}
-                  onChange={(e) => setEditForm({ ...editForm, phone: e.target.value })}
+                  onChange={(e) =>
+                    setEditForm({ ...editForm, phone: formatMalaysiaPhone(e.target.value) })
+                  }
+                  placeholder="012-345 6789"
                   className="w-full rounded-[12px] border-[1.5px] border-[#E7E5E4] bg-white px-3 py-2 text-[13px] text-[#18181B] focus:border-[#0F766E] focus:outline-none"
                 />
               </div>

@@ -2,6 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuthBoundary } from '@/platform/auth';
 import { usePublicHolidayTracker } from '@/features/public-holidays/usePublicHolidayTracker';
+import {
+  ProfileCompletionBanner,
+  computeProfileCompletion,
+  readCachedStaffNumber,
+  useMyProfileQuery,
+} from '@/features/profiles';
 import { useAllRequestsQuery, useTeamMembersQuery } from '@/features/requests/useRequests';
 import { DEFAULT_MONTHLY_LIMIT, toIsoDate } from '@/features/requests/domain/quota';
 import { computeCurrentAssignments } from '@/features/rosters';
@@ -133,7 +139,16 @@ export function DashboardRoute() {
   );
   const { data: epAssignments = [] } = useRosterEpAssignmentsQuery(periodRow?.id);
   const { data: ruleVersion } = useRuleVersionQuery();
+  const { data: myProfile } = useMyProfileQuery();
   const { summaries: phSummaries } = usePublicHolidayTracker(currentPeriod.year);
+
+  const profileCompletion = useMemo(
+    () =>
+      myProfile
+        ? computeProfileCompletion(myProfile, readCachedStaffNumber(myProfile.staff_id))
+        : null,
+    [myProfile],
+  );
 
   const upcomingMonthKey = useMemo(() => {
     const yr = Number(currentPeriod.year);
@@ -948,12 +963,21 @@ export function DashboardRoute() {
           </div>
         ) : null}
 
+        {profileCompletion && !profileCompletion.isComplete ? (
+          <ProfileCompletionBanner completion={profileCompletion} variant="mobile" />
+        ) : null}
+
         {isOwner && mobileHomeMode === 'admin'
           ? renderAdminPulseColumn()
           : renderDateStripAndDuty(true)}
       </div>
 
       {/* Desktop Home: 7/5 Split Bento */}
+      {profileCompletion && !profileCompletion.isComplete ? (
+        <div className="hidden lg:block">
+          <ProfileCompletionBanner completion={profileCompletion} variant="desktop" />
+        </div>
+      ) : null}
       <div className="hidden lg:grid lg:grid-cols-12 gap-5 items-start">
         <div className="lg:col-span-7 min-w-0">{renderDateStripAndDuty(false)}</div>
         <div className="lg:col-span-5 min-w-0">
