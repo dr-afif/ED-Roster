@@ -431,7 +431,7 @@ describe('RosterPeriodRoute (Draft Workspace & Rules Engine UI)', () => {
       expect.objectContaining({
         staffId: 1,
         dutyDate: '2027-01-04',
-        shiftCode: 'PM',
+        shiftCode: 'PM (X)',
       }),
     );
   });
@@ -468,13 +468,13 @@ describe('RosterPeriodRoute (Draft Workspace & Rules Engine UI)', () => {
     expect(mockBatchSaveDraftMutate).not.toHaveBeenCalled();
     expect(screen.getByText(/2 unsaved changes/i)).toBeInTheDocument();
 
-    // Clicking Save Changes dispatches the batch save
+    // Clicking Save Changes dispatches the batch save (auto-EX adds (X) on non-night week)
     fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
     expect(mockBatchSaveDraftMutate).toHaveBeenCalledWith(
       {
         upserts: [
-          { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM' },
-          { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'AM' },
+          { staffId: 1, dutyDate: '2027-01-01', shiftCode: 'AM (X)' },
+          { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'AM (X)' },
         ],
         deletes: [],
       },
@@ -575,5 +575,34 @@ describe('RosterPeriodRoute (Draft Workspace & Rules Engine UI)', () => {
     // Redo restores Step 1 (1:2027-01-01 AM)
     fireEvent.click(screen.getByRole('button', { name: /Redo edit/i }));
     expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).toHaveTextContent('AM');
+  });
+
+  it('auto-assigns EX on AM/PM in non-night weeks and strips EX live when a night shift is added', () => {
+    renderRosterWorkspace('owner');
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit Roster/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Fast Edit/i }));
+
+    // 2027-01-01..03 has no night shifts -> assigning AM on 01-01 and PM on 01-02 adds EX badge
+    fireEvent.click(document.querySelector('td[data-cell-key="1:2027-01-01"]') as HTMLElement);
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).toHaveTextContent('EX');
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(document.querySelector('td[data-cell-key="1:2027-01-02"]')).toHaveTextContent('EX');
+
+    // Assigning ON1 on 2027-01-03 (same Mon–Sun week) automatically strips EX from 01-01 & 01-02
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: '1' });
+    expect(document.querySelector('td[data-cell-key="1:2027-01-03"]')).toHaveTextContent('ON1');
+    expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).not.toHaveTextContent('EX');
+    expect(document.querySelector('td[data-cell-key="1:2027-01-02"]')).not.toHaveTextContent('EX');
+
+    // 1 Undo removes ON1 AND restores EX on 01-01 & 01-02 in one step
+    fireEvent.click(screen.getByRole('button', { name: /Undo last edit/i }));
+    expect(document.querySelector('td[data-cell-key="1:2027-01-03"]')).not.toHaveTextContent('ON1');
+    expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).toHaveTextContent('EX');
+    expect(document.querySelector('td[data-cell-key="1:2027-01-02"]')).toHaveTextContent('EX');
   });
 });

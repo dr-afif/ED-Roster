@@ -25,8 +25,10 @@ import {
   useShiftSemanticsQuery,
   useStaffingThresholdsQuery,
 } from '../data/rosterQueries';
+import { computeAutoExtendedUpdates } from '../domain/extendedShifts';
 import { computeLiveGhkaByStaff } from '../domain/ghkaLive';
 import { evaluateRosterRules, getDatesInRange } from '../domain/rulesEngine';
+import { normalizeShiftCode } from '../domain/semantics';
 import { deriveTallyThresholds, reconcileStaffingThresholds } from '../domain/thresholds';
 import {
   sortStaffByWorkMode,
@@ -486,10 +488,28 @@ export function RosterSandboxRoute() {
   }, [rosterEditMode, fastAnchor, fastFocus, visibleStaffList, periodDates]);
 
   const applyShiftToKeys = useCallback(
-    (keys: Iterable<string>, shiftCode: string, note?: string) => {
+    (
+      keys: Iterable<string>,
+      shiftCode: string,
+      note?: string,
+      options?: { skipAutoEx?: boolean },
+    ) => {
+      const pStart = periodDates[0] ?? '';
+      const pEnd = periodDates[periodDates.length - 1] ?? '';
+
       commitAssignmentsChange((prev) => {
         const next = { ...prev };
+        const touchedCells: Array<{ staffId: number; dutyDate: string }> = [];
+
         for (const k of keys) {
+          const sepIdx = k.indexOf(':');
+          if (sepIdx > 0) {
+            const staffId = Number(k.slice(0, sepIdx));
+            const dutyDate = k.slice(sepIdx + 1);
+            if (Number.isFinite(staffId) && dutyDate) {
+              touchedCells.push({ staffId, dutyDate });
+            }
+          }
           if (!shiftCode) {
             Reflect.deleteProperty(next, k);
           } else {
@@ -497,10 +517,36 @@ export function RosterSandboxRoute() {
             next[k] = { shiftCode, note: note ?? existing?.note };
           }
         }
+
+        if (!options?.skipAutoEx && touchedCells.length > 0 && pStart && pEnd) {
+          const shiftMap = new Map<string, string>();
+          for (const [k, v] of Object.entries(next)) {
+            if (v?.shiftCode) shiftMap.set(k, v.shiftCode);
+          }
+          const autoExUpdates = computeAutoExtendedUpdates({
+            periodStart: pStart,
+            periodEnd: pEnd,
+            staffList: visibleStaffList,
+            currentShiftMap: shiftMap,
+            touchedCells,
+            nightQualifyingCodes: ruleConfig.nightQualifyingCodes,
+            semantics: ruleConfig.semantics,
+          });
+          for (const [k, updatedCode] of autoExUpdates.entries()) {
+            next[k] = { shiftCode: updatedCode, note: next[k]?.note };
+          }
+        }
+
         return next;
       });
     },
-    [commitAssignmentsChange],
+    [
+      commitAssignmentsChange,
+      periodDates,
+      visibleStaffList,
+      ruleConfig.nightQualifyingCodes,
+      ruleConfig.semantics,
+    ],
   );
 
   // Fast edit keyboard navigation
@@ -623,7 +669,7 @@ export function RosterSandboxRoute() {
     if (rosterEditMode === 'extended') {
       if (!workingShiftCodes.has(clean)) return;
       const nextVal = `${clean}${isS ? ' (S)' : ''}${!isX ? ' (X)' : ''}`;
-      applyShiftToKeys([key], nextVal);
+      applyShiftToKeys([key], nextVal, undefined, { skipAutoEx: true });
       return;
     }
 
@@ -762,22 +808,78 @@ export function RosterSandboxRoute() {
     if (targets.length === 0) return;
 
     const stagger = Math.max(0, Number.isFinite(patternStaggerDays) ? patternStaggerDays : 0);
+    const pStart = periodDates[0] ?? '';
+    const pEnd = periodDates[periodDates.length - 1] ?? '';
 
     commitAssignmentsChange((prev) => {
       const next = { ...prev };
+      const touchedCells: Array<{ staffId: number; dutyDate: string }> = [];
       targets.forEach((staff, rowIdx) => {
         const offset = patternTarget === 'all' ? rowIdx * stagger : 0;
         periodDates.forEach((date, dayIdx) => {
           const code = codes[(dayIdx + offset) % codes.length];
           if (code) {
             next[`${staff.id}:${date}`] = { shiftCode: code };
+            touchedCells.push({ staffId: staff.id, dutyDate: date });
           }
         });
       });
+
+      if (touchedCells.length > 0 && pStart && pEnd) {
+        const shiftMap = new Map<string, string>();
+        for (const [k, v] of Object.entries(next)) {
+          if (v?.shiftCode) shiftMap.set(k, v.shiftCode);
+        }
+        const autoExUpdates = computeAutoExtendedUpdates({
+          periodStart: pStart,
+          periodEnd: pEnd,
+          staffList: visibleStaffList,
+          currentShiftMap: shiftMap,
+          touchedCells,
+          nightQualifyingCodes: ruleConfig.nightQualifyingCodes,
+          semantics: ruleConfig.semantics,
+        });
+        for (const [k, updatedCode] of autoExUpdates.entries()) {
+          next[k] = { shiftCode: updatedCode, note: next[k]?.note };
+        }
+      }
       return next;
     });
 
     showToast(`Applied ${codes.length}-day pattern to ${targets.length} MO(s) ✓`);
+  };
+
+  const handleSyncAllExtended = () => {
+    const pStart = periodDates[0] ?? '';
+    const pEnd = periodDates[periodDates.length - 1] ?? '';
+    if (!pStart || !pEnd) return;
+
+    const shiftMap = new Map<string, string>();
+    for (const [k, v] of Object.entries(sandbox.assignments)) {
+      if (v?.shiftCode) shiftMap.set(k, v.shiftCode);
+    }
+    const autoExUpdates = computeAutoExtendedUpdates({
+      periodStart: pStart,
+      periodEnd: pEnd,
+      staffList: visibleStaffList,
+      currentShiftMap: shiftMap,
+      nightQualifyingCodes: ruleConfig.nightQualifyingCodes,
+      semantics: ruleConfig.semantics,
+    });
+    if (autoExUpdates.size === 0) {
+      showToast('All AM/PM EX flags are already synced ✓');
+      return;
+    }
+    commitAssignmentsChange((prev) => {
+      const next = { ...prev };
+      for (const [k, updatedCode] of autoExUpdates.entries()) {
+        next[k] = { shiftCode: updatedCode, note: next[k]?.note };
+      }
+      return next;
+    });
+    showToast(
+      `Synced EX on ${autoExUpdates.size} AM/PM cell${autoExUpdates.size === 1 ? '' : 's'} ✓`,
+    );
   };
 
   const handleCreateCustomShift = (e: React.FormEvent) => {
@@ -1117,6 +1219,14 @@ export function RosterSandboxRoute() {
               </button>
               <button
                 type="button"
+                onClick={handleSyncAllExtended}
+                title="Auto-apply EX to AM/PM shifts in weeks with no night shifts (and clear EX in weeks with nights)"
+                className="shrink-0 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 text-[10.5px] font-extrabold text-[#0F766E] hover:bg-[#CCFBF1] cursor-pointer"
+              >
+                ✨ Sync EX
+              </button>
+              <button
+                type="button"
                 onClick={() => setShowPatternPanel((v) => !v)}
                 className={`shrink-0 rounded-full border px-2.5 py-1 text-[10.5px] font-bold cursor-pointer ${
                   showPatternPanel
@@ -1435,7 +1545,15 @@ export function RosterSandboxRoute() {
             isOpen={Boolean(selectedCell)}
             onClose={() => setSelectedCell(null)}
             onSelectShift={(code, note) => {
-              applyShiftToKeys([`${selectedCell.staff.id}:${selectedCell.date}`], code, note);
+              const isManualExtendedToggleOnly =
+                Boolean(selectedCell.currentCode) &&
+                normalizeShiftCode(selectedCell.currentCode).base ===
+                  normalizeShiftCode(code).base &&
+                stripShiftModifiers(selectedCell.currentCode).isExtended !==
+                  stripShiftModifiers(code).isExtended;
+              applyShiftToKeys([`${selectedCell.staff.id}:${selectedCell.date}`], code, note, {
+                skipAutoEx: isManualExtendedToggleOnly,
+              });
             }}
             onClearShift={() => {
               applyShiftToKeys([`${selectedCell.staff.id}:${selectedCell.date}`], '');

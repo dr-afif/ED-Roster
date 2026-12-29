@@ -81,6 +81,7 @@ import {
   useUpsertGoffOpeningBalanceMutation,
 } from '../data/rosterQueries';
 import { computeCurrentAssignments } from '../domain/amendments';
+import { computeAutoExtendedUpdates } from '../domain/extendedShifts';
 import { computeLiveGhkaByStaff } from '../domain/ghkaLive';
 import {
   computePeriodGoffPosition,
@@ -92,6 +93,7 @@ import {
 } from '../domain/goff';
 import { enrichSparseRosterForDisplay } from '../domain/prototypeFallback';
 import { evaluateRosterRules, getDatesInRange } from '../domain/rulesEngine';
+import { normalizeShiftCode } from '../domain/semantics';
 import {
   buildStaffingThresholdInputsFromTally,
   deriveTallyThresholds,
@@ -1129,13 +1131,19 @@ export function RosterPeriodRoute() {
   const dirtyCellKeys = useMemo(() => new Set(Object.keys(pendingFastEdits)), [pendingFastEdits]);
 
   const stageFastEditForKeys = useCallback(
-    (keys: Iterable<string>, shiftCode: string) => {
+    (keys: Iterable<string>, shiftCode: string, options?: { skipAutoEx?: boolean }) => {
       const currentCodeMap = new Map<string, string>();
       for (const a of tableAssignments) {
         currentCodeMap.set(`${a.staffId}:${a.dutyDate}`, a.shiftCode);
       }
 
-      const changes: CellHistoryDelta[] = [];
+      const postEditMap = new Map(currentCodeMap);
+      const touchedCells: Array<{ staffId: number; dutyDate: string }> = [];
+      const pendingTargets = new Map<
+        string,
+        { staffId: number; dutyDate: string; nextVal: string }
+      >();
+
       for (const k of keys) {
         const sepIdx = k.indexOf(':');
         if (sepIdx <= 0) continue;
@@ -1143,19 +1151,51 @@ export function RosterPeriodRoute() {
         const dutyDate = k.slice(sepIdx + 1);
         if (!Number.isFinite(staffId) || !dutyDate) continue;
 
+        touchedCells.push({ staffId, dutyDate });
+        if (shiftCode) {
+          postEditMap.set(k, shiftCode);
+        } else {
+          postEditMap.delete(k);
+        }
+        pendingTargets.set(k, { staffId, dutyDate, nextVal: shiftCode });
+      }
+
+      if (!options?.skipAutoEx && touchedCells.length > 0) {
+        const autoExUpdates = computeAutoExtendedUpdates({
+          periodStart: domainPeriod.periodStart,
+          periodEnd: domainPeriod.periodEnd,
+          staffList: evaluatedStaffList,
+          currentShiftMap: postEditMap,
+          adjacentAssignments: prevPeriodRoster?.assignments,
+          touchedCells,
+          nightQualifyingCodes: ruleConfig.nightQualifyingCodes,
+          semantics: ruleConfig.semantics,
+        });
+        for (const [k, updatedCode] of autoExUpdates.entries()) {
+          const sepIdx = k.indexOf(':');
+          if (sepIdx <= 0) continue;
+          const staffId = Number(k.slice(0, sepIdx));
+          const dutyDate = k.slice(sepIdx + 1);
+          if (!Number.isFinite(staffId) || !dutyDate) continue;
+          pendingTargets.set(k, { staffId, dutyDate, nextVal: updatedCode });
+        }
+      }
+
+      const changes: CellHistoryDelta[] = [];
+      for (const [k, target] of pendingTargets.entries()) {
         const prevCode = currentCodeMap.get(k);
-        const nextCode = shiftCode || undefined;
+        const nextCode = target.nextVal || undefined;
         if ((prevCode ?? '') === (nextCode ?? '')) continue;
 
         const prevPendingHadKey = Object.prototype.hasOwnProperty.call(pendingFastEdits, k);
         changes.push({
-          staffId,
-          dutyDate,
+          staffId: target.staffId,
+          dutyDate: target.dutyDate,
           prevCode,
           nextCode,
           prevPendingHadKey,
           prevPendingValue: prevPendingHadKey ? pendingFastEdits[k] : undefined,
-          nextPendingValue: shiftCode,
+          nextPendingValue: target.nextVal,
         });
       }
 
@@ -1170,8 +1210,240 @@ export function RosterPeriodRoute() {
       });
       pushUndoStep({ kind: 'staged', changes });
     },
-    [tableAssignments, pendingFastEdits, pushUndoStep],
+    [
+      tableAssignments,
+      pendingFastEdits,
+      pushUndoStep,
+      domainPeriod.periodStart,
+      domainPeriod.periodEnd,
+      evaluatedStaffList,
+      prevPeriodRoster?.assignments,
+      ruleConfig.nightQualifyingCodes,
+      ruleConfig.semantics,
+    ],
   );
+
+  const applyDraftEditWithAutoEx = useCallback(
+    (
+      directChanges: ReadonlyArray<{
+        staffId: number;
+        dutyDate: string;
+        nextCode: string;
+        cellNote?: string;
+      }>,
+      options?: { skipAutoEx?: boolean; syncAllWeeks?: boolean },
+    ): number => {
+      const currentCodeMap = new Map<string, string>();
+      for (const a of tableAssignments) {
+        currentCodeMap.set(`${a.staffId}:${a.dutyDate}`, a.shiftCode);
+      }
+
+      const postEditMap = new Map(currentCodeMap);
+      const targetByKey = new Map<
+        string,
+        { staffId: number; dutyDate: string; nextCode: string; cellNote?: string }
+      >();
+
+      for (const c of directChanges) {
+        const k = `${c.staffId}:${c.dutyDate}`;
+        if (c.nextCode) {
+          postEditMap.set(k, c.nextCode);
+        } else {
+          postEditMap.delete(k);
+        }
+        targetByKey.set(k, { ...c });
+      }
+
+      if (!options?.skipAutoEx) {
+        const autoExUpdates = computeAutoExtendedUpdates({
+          periodStart: domainPeriod.periodStart,
+          periodEnd: domainPeriod.periodEnd,
+          staffList: evaluatedStaffList,
+          currentShiftMap: postEditMap,
+          adjacentAssignments: prevPeriodRoster?.assignments,
+          touchedCells: options?.syncAllWeeks
+            ? undefined
+            : directChanges.map((c) => ({ staffId: c.staffId, dutyDate: c.dutyDate })),
+          nightQualifyingCodes: ruleConfig.nightQualifyingCodes,
+          semantics: ruleConfig.semantics,
+        });
+        for (const [k, updatedCode] of autoExUpdates.entries()) {
+          const sepIdx = k.indexOf(':');
+          if (sepIdx <= 0) continue;
+          const staffId = Number(k.slice(0, sepIdx));
+          const dutyDate = k.slice(sepIdx + 1);
+          if (!Number.isFinite(staffId) || !dutyDate) continue;
+          const existingDirect = targetByKey.get(k);
+          targetByKey.set(k, {
+            staffId,
+            dutyDate,
+            nextCode: updatedCode,
+            cellNote: existingDirect?.cellNote,
+          });
+        }
+      }
+
+      const historyDeltas: CellHistoryDelta[] = [];
+      const finalTargets: Array<{
+        staffId: number;
+        dutyDate: string;
+        nextCode: string;
+        cellNote?: string;
+      }> = [];
+
+      for (const [k, target] of targetByKey.entries()) {
+        const prevCode = currentCodeMap.get(k);
+        const nextCode = target.nextCode || undefined;
+        const hasNoteUpdate = target.cellNote !== undefined;
+        if ((prevCode ?? '') === (nextCode ?? '') && !hasNoteUpdate) continue;
+        historyDeltas.push({
+          staffId: target.staffId,
+          dutyDate: target.dutyDate,
+          prevCode,
+          nextCode,
+        });
+        finalTargets.push(target);
+      }
+
+      if (finalTargets.length === 0) return 0;
+
+      pushUndoStep({ kind: 'persisted', changes: historyDeltas });
+
+      if (finalTargets.length === 1) {
+        const single = finalTargets[0];
+        if (single) {
+          if (single.nextCode === '') {
+            deleteMutation.mutate({ staffId: single.staffId, dutyDate: single.dutyDate });
+          } else {
+            upsertMutation.mutate({
+              staffId: single.staffId,
+              dutyDate: single.dutyDate,
+              shiftCode: single.nextCode,
+              ...(single.cellNote !== undefined ? { cellNote: single.cellNote } : {}),
+            });
+          }
+        }
+        return finalTargets.length;
+      }
+
+      const notedTargets = finalTargets.filter(
+        (t) => t.cellNote !== undefined && t.nextCode !== '',
+      );
+      const batchTargets = finalTargets.filter(
+        (t) => !(t.cellNote !== undefined && t.nextCode !== ''),
+      );
+
+      const upserts = batchTargets
+        .filter((t) => t.nextCode !== '')
+        .map((t) => ({ staffId: t.staffId, dutyDate: t.dutyDate, shiftCode: t.nextCode }));
+      const deletes = batchTargets
+        .filter((t) => t.nextCode === '')
+        .map((t) => ({ staffId: t.staffId, dutyDate: t.dutyDate }));
+
+      if (upserts.length > 0 || deletes.length > 0) {
+        batchSaveDraftMutation.mutate({ upserts, deletes });
+      }
+      for (const t of notedTargets) {
+        upsertMutation.mutate({
+          staffId: t.staffId,
+          dutyDate: t.dutyDate,
+          shiftCode: t.nextCode,
+          cellNote: t.cellNote,
+        });
+      }
+      return finalTargets.length;
+    },
+    [
+      tableAssignments,
+      domainPeriod.periodStart,
+      domainPeriod.periodEnd,
+      evaluatedStaffList,
+      prevPeriodRoster?.assignments,
+      ruleConfig.nightQualifyingCodes,
+      ruleConfig.semantics,
+      pushUndoStep,
+      upsertMutation,
+      deleteMutation,
+      batchSaveDraftMutation,
+    ],
+  );
+
+  const handleSyncAllExtended = useCallback(() => {
+    if (!isPlanning) return;
+    const currentCodeMap = new Map<string, string>();
+    for (const a of tableAssignments) {
+      currentCodeMap.set(`${a.staffId}:${a.dutyDate}`, a.shiftCode);
+    }
+
+    if (rosterEditMode === 'fast') {
+      const autoExUpdates = computeAutoExtendedUpdates({
+        periodStart: domainPeriod.periodStart,
+        periodEnd: domainPeriod.periodEnd,
+        staffList: evaluatedStaffList,
+        currentShiftMap: currentCodeMap,
+        adjacentAssignments: prevPeriodRoster?.assignments,
+        nightQualifyingCodes: ruleConfig.nightQualifyingCodes,
+        semantics: ruleConfig.semantics,
+      });
+      if (autoExUpdates.size === 0) {
+        showToast('All AM/PM EX flags are already synced ✓');
+        return;
+      }
+      const changes: CellHistoryDelta[] = [];
+      for (const [k, updatedCode] of autoExUpdates.entries()) {
+        const sepIdx = k.indexOf(':');
+        if (sepIdx <= 0) continue;
+        const staffId = Number(k.slice(0, sepIdx));
+        const dutyDate = k.slice(sepIdx + 1);
+        if (!Number.isFinite(staffId) || !dutyDate) continue;
+        const prevPendingHadKey = Object.prototype.hasOwnProperty.call(pendingFastEdits, k);
+        changes.push({
+          staffId,
+          dutyDate,
+          prevCode: currentCodeMap.get(k),
+          nextCode: updatedCode,
+          prevPendingHadKey,
+          prevPendingValue: prevPendingHadKey ? pendingFastEdits[k] : undefined,
+          nextPendingValue: updatedCode,
+        });
+      }
+      if (changes.length === 0) {
+        showToast('All AM/PM EX flags are already synced ✓');
+        return;
+      }
+      setPendingFastEdits((prev) => {
+        const next = { ...prev };
+        for (const c of changes) {
+          next[`${c.staffId}:${c.dutyDate}`] = c.nextPendingValue ?? '';
+        }
+        return next;
+      });
+      pushUndoStep({ kind: 'staged', changes });
+      showToast(`Synced EX on ${changes.length} AM/PM cell${changes.length === 1 ? '' : 's'} ✓`);
+      return;
+    }
+
+    const updatedCount = applyDraftEditWithAutoEx([], { syncAllWeeks: true });
+    showToast(
+      updatedCount === 0
+        ? 'All AM/PM EX flags are already synced ✓'
+        : `Synced EX on ${updatedCount} AM/PM cell${updatedCount === 1 ? '' : 's'} ✓`,
+    );
+  }, [
+    isPlanning,
+    tableAssignments,
+    rosterEditMode,
+    domainPeriod.periodStart,
+    domainPeriod.periodEnd,
+    evaluatedStaffList,
+    prevPeriodRoster?.assignments,
+    ruleConfig.nightQualifyingCodes,
+    ruleConfig.semantics,
+    pendingFastEdits,
+    pushUndoStep,
+    applyDraftEditWithAutoEx,
+    showToast,
+  ]);
 
   const handleSaveFastEdits = useCallback(() => {
     const entries = Object.entries(pendingFastEdits);
@@ -1526,17 +1798,7 @@ export function RosterPeriodRoute() {
     }
 
     if (quickPaintCode !== null) {
-      recordPersistedStep({
-        staffId: staff.id,
-        dutyDate: date,
-        prevCode: currentCode,
-        nextCode: quickPaintCode || undefined,
-      });
-      if (quickPaintCode === '') {
-        deleteMutation.mutate({ staffId: staff.id, dutyDate: date });
-      } else {
-        upsertMutation.mutate({ staffId: staff.id, dutyDate: date, shiftCode: quickPaintCode });
-      }
+      applyDraftEditWithAutoEx([{ staffId: staff.id, dutyDate: date, nextCode: quickPaintCode }]);
       return;
     }
 
@@ -1912,6 +2174,16 @@ export function RosterPeriodRoute() {
                     >
                       🔵 Extended Edit
                     </button>
+                    {isPlanning ? (
+                      <button
+                        type="button"
+                        onClick={handleSyncAllExtended}
+                        title="Auto-apply EX to AM/PM shifts in weeks with no night shifts (and clear EX in weeks with nights)"
+                        className="shrink-0 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-2.5 py-1 text-[10.5px] font-extrabold text-[#0F766E] hover:bg-[#CCFBF1] cursor-pointer"
+                      >
+                        ✨ Sync EX
+                      </button>
+                    ) : null}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -2538,7 +2810,20 @@ export function RosterPeriodRoute() {
             onClose={() => setIsFastPaletteModalOpen(false)}
             onSelectShift={(code) => {
               if (fastSelectedRangeKeys.size > 0) {
-                stageFastEditForKeys(fastSelectedRangeKeys, code);
+                const currentCode = fastStaff
+                  ? tableAssignments.find(
+                      (a) => a.staffId === fastStaff.id && a.dutyDate === fastDate,
+                    )?.shiftCode
+                  : undefined;
+                const isManualExtendedToggleOnly =
+                  fastSelectedRangeKeys.size === 1 &&
+                  Boolean(currentCode) &&
+                  normalizeShiftCode(currentCode).base === normalizeShiftCode(code).base &&
+                  stripShiftModifiers(currentCode).isExtended !==
+                    stripShiftModifiers(code).isExtended;
+                stageFastEditForKeys(fastSelectedRangeKeys, code, {
+                  skipAutoEx: isManualExtendedToggleOnly,
+                });
               }
             }}
             onClearShift={() => {
@@ -2568,30 +2853,31 @@ export function RosterPeriodRoute() {
           shiftDefinitions={shiftDefinitions}
           onClose={() => setSelectedCell(null)}
           onSelectShift={(code, note) => {
-            recordPersistedStep({
-              staffId: selectedCell.staff.id,
-              dutyDate: selectedCell.date,
-              prevCode: selectedCell.currentCode,
-              nextCode: code,
-            });
-            upsertMutation.mutate({
-              staffId: selectedCell.staff.id,
-              dutyDate: selectedCell.date,
-              shiftCode: code,
-              cellNote: note,
-            });
+            const isManualExtendedToggleOnly =
+              Boolean(selectedCell.currentCode) &&
+              normalizeShiftCode(selectedCell.currentCode).base === normalizeShiftCode(code).base &&
+              stripShiftModifiers(selectedCell.currentCode).isExtended !==
+                stripShiftModifiers(code).isExtended;
+            applyDraftEditWithAutoEx(
+              [
+                {
+                  staffId: selectedCell.staff.id,
+                  dutyDate: selectedCell.date,
+                  nextCode: code,
+                  cellNote: note,
+                },
+              ],
+              { skipAutoEx: isManualExtendedToggleOnly },
+            );
           }}
           onClearShift={() => {
-            recordPersistedStep({
-              staffId: selectedCell.staff.id,
-              dutyDate: selectedCell.date,
-              prevCode: selectedCell.currentCode,
-              nextCode: undefined,
-            });
-            deleteMutation.mutate({
-              staffId: selectedCell.staff.id,
-              dutyDate: selectedCell.date,
-            });
+            applyDraftEditWithAutoEx([
+              {
+                staffId: selectedCell.staff.id,
+                dutyDate: selectedCell.date,
+                nextCode: '',
+              },
+            ]);
           }}
         />
       ) : null}
