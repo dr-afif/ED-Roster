@@ -2,11 +2,14 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/platform/query';
 import { supabase } from '@/platform/supabase';
 import type { Database } from '@/platform/supabase';
+import { computeCurrentAssignments } from '../domain/amendments';
+import { GOFF_ROLLOVER_START_DATE } from '../domain/goff';
 import type {
   AmendmentCategory,
   AmendmentEvent,
   AmendmentLineAction,
   AmendmentLineItem,
+  Assignment,
   GoffLedgerEntry,
   GoffTransactionType,
   StaffRosterIdentity,
@@ -424,6 +427,12 @@ export function useUpsertDraftAssignmentMutation(periodId: number, periodMeta?: 
       void queryClient.invalidateQueries({
         queryKey: queryKeys.rosters.draftAssignments(targetPeriodId),
       });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'prior-periods-history'],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'previous-period-baseline'],
+      });
       if (periodId <= 0 && periodMeta) {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.rosters.period(periodMeta.year, periodMeta.month),
@@ -469,6 +478,12 @@ export function useDeleteDraftAssignmentMutation(periodId: number, periodMeta?: 
     onSettled: (resolvedPeriodId) => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.rosters.draftAssignments(resolvedPeriodId ?? periodId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'prior-periods-history'],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'previous-period-baseline'],
       });
       if (periodId <= 0 && periodMeta) {
         void queryClient.invalidateQueries({
@@ -556,6 +571,12 @@ export function useBatchSaveDraftAssignmentsMutation(
     onSuccess: (resolvedPeriodId) => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.rosters.draftAssignments(resolvedPeriodId),
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'prior-periods-history'],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'previous-period-baseline'],
       });
       if (periodId <= 0 && periodMeta) {
         void queryClient.invalidateQueries({
@@ -775,6 +796,12 @@ export function useSubmitAmendmentMutation(periodId: number) {
         queryKey: queryKeys.rosters.all,
       });
       void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'prior-periods-history'],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'previous-period-baseline'],
+      });
+      void queryClient.invalidateQueries({
         queryKey: queryKeys.audit.all,
       });
     },
@@ -797,6 +824,12 @@ export function useReverseAmendmentMutation(periodId?: number) {
     onSuccess: () => {
       void queryClient.invalidateQueries({
         queryKey: queryKeys.rosters.all,
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'prior-periods-history'],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ['rosters', 'previous-period-baseline'],
       });
       if (periodId) {
         void queryClient.invalidateQueries({
@@ -1176,6 +1209,170 @@ export function usePeriodShiftRequestsQuery(periodStart?: string, periodEnd?: st
   });
 }
 
+export interface PriorPeriodRosterSnapshot {
+  periodId: number;
+  periodStart: string;
+  periodEnd: string;
+  status: 'draft' | 'published' | 'amended' | 'closed';
+  plannedAssignments: Assignment[];
+  assignments: Assignment[];
+}
+
+async function fetchPriorPeriodSnapshot(period: {
+  id: number;
+  period_start: string;
+  period_end: string;
+  status: string;
+}): Promise<PriorPeriodRosterSnapshot> {
+  if (period.status === 'draft') {
+    const [{ data: draftRows }, { data: reqRows }] = await Promise.all([
+      supabase
+        .from('roster_draft_assignments')
+        .select('staff_id, duty_date, shift_code, cell_note')
+        .eq('period_id', period.id),
+      supabase
+        .from('roster_requests')
+        .select('staff_id, start_date, requested_shift_code')
+        .gte('start_date', period.period_start)
+        .lte('start_date', period.period_end)
+        .in('status', ['active', 'submitted', 'approved']),
+    ]);
+
+    const seen = new Set<string>();
+    const list: Assignment[] = [];
+    for (const r of draftRows ?? []) {
+      seen.add(`${r.staff_id}:${r.duty_date}`);
+      list.push({
+        staffId: r.staff_id,
+        dutyDate: r.duty_date,
+        shiftCode: r.shift_code,
+        note: r.cell_note ?? undefined,
+      });
+    }
+    for (const r of reqRows ?? []) {
+      const key = `${r.staff_id}:${r.start_date}`;
+      if (!seen.has(key) && r.requested_shift_code) {
+        seen.add(key);
+        list.push({
+          staffId: r.staff_id,
+          dutyDate: r.start_date,
+          shiftCode: r.requested_shift_code.toUpperCase(),
+        });
+      }
+    }
+    return {
+      periodId: period.id,
+      periodStart: period.period_start,
+      periodEnd: period.period_end,
+      status: 'draft',
+      plannedAssignments: [],
+      assignments: list,
+    };
+  }
+
+  const normalizedStatus =
+    period.status === 'amended' || period.status === 'closed' ? period.status : 'published';
+
+  // Published / amended / closed: load latest publication's planned assignments + active amendments
+  const { data: pub } = await supabase
+    .from('roster_publications')
+    .select('id')
+    .eq('period_id', period.id)
+    .order('publication_version', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (!pub) {
+    return {
+      periodId: period.id,
+      periodStart: period.period_start,
+      periodEnd: period.period_end,
+      status: normalizedStatus,
+      plannedAssignments: [],
+      assignments: [],
+    };
+  }
+
+  const [{ data: plannedRows }, { data: eventRows }] = await Promise.all([
+    supabase
+      .from('roster_planned_assignments')
+      .select('staff_id, duty_date, shift_code, cell_note')
+      .eq('publication_id', pub.id),
+    supabase
+      .from('roster_amendment_events')
+      .select('*')
+      .eq('period_id', period.id)
+      .eq('status', 'active')
+      .order('created_at', { ascending: true }),
+  ]);
+
+  const planned: Assignment[] = (plannedRows ?? []).map((r) => ({
+    staffId: r.staff_id,
+    dutyDate: r.duty_date,
+    shiftCode: r.shift_code,
+    note: r.cell_note ?? undefined,
+  }));
+
+  const eventsList = eventRows ?? [];
+  if (eventsList.length === 0) {
+    return {
+      periodId: period.id,
+      periodStart: period.period_start,
+      periodEnd: period.period_end,
+      status: normalizedStatus,
+      plannedAssignments: planned,
+      assignments: planned,
+    };
+  }
+
+  const eventIds = eventsList.map((e) => e.id);
+  const { data: lineRows } = await supabase
+    .from('roster_amendment_lines')
+    .select('*')
+    .in('event_id', eventIds)
+    .order('id', { ascending: true });
+
+  const linesByEvent = new Map<number, AmendmentLineItem[]>();
+  for (const l of lineRows ?? []) {
+    const arr = linesByEvent.get(l.event_id) ?? [];
+    arr.push({
+      id: l.id,
+      eventId: l.event_id,
+      periodId: l.period_id,
+      staffId: l.staff_id,
+      dutyDate: l.duty_date,
+      lineAction: l.line_action as AmendmentLineAction,
+      fromShiftCode: l.from_shift_code,
+      toShiftCode: l.to_shift_code,
+      notes: l.notes,
+    });
+    linesByEvent.set(l.event_id, arr);
+  }
+
+  const amendmentEvents: AmendmentEvent[] = eventsList.map((e) => ({
+    id: e.id,
+    periodId: e.period_id,
+    category: e.category as AmendmentCategory,
+    reason: e.reason,
+    status: e.status as 'active' | 'reversed',
+    reversedByEventId: e.reversed_by_event_id,
+    reversalReason: e.reversal_reason,
+    operationId: e.operation_id,
+    createdBy: e.created_by,
+    createdAt: e.created_at,
+    lines: linesByEvent.get(e.id) ?? [],
+  }));
+
+  return {
+    periodId: period.id,
+    periodStart: period.period_start,
+    periodEnd: period.period_end,
+    status: normalizedStatus,
+    plannedAssignments: planned,
+    assignments: computeCurrentAssignments(planned, amendmentEvents),
+  };
+}
+
 export function usePreviousPeriodRosterQuery(year: string, month: string) {
   const y = Number(year);
   const m = Number(month);
@@ -1196,7 +1393,9 @@ export function usePreviousPeriodRosterQuery(year: string, month: string) {
       periodStart: string;
       periodEnd: string;
       periodId: number | null;
-      assignments: Array<{ staffId: number; dutyDate: string; shiftCode: string }>;
+      status?: 'draft' | 'published' | 'amended' | 'closed';
+      plannedAssignments?: Assignment[];
+      assignments: Assignment[];
     }> => {
       if (!prevStart || !prevEnd) {
         return { periodStart: '', periodEnd: '', periodId: null, assignments: [] };
@@ -1204,7 +1403,7 @@ export function usePreviousPeriodRosterQuery(year: string, month: string) {
 
       const { data: prevPeriod, error: periodErr } = await supabase
         .from('roster_periods')
-        .select('id, status')
+        .select('id, period_start, period_end, status')
         .eq('period_start', prevStart)
         .maybeSingle();
 
@@ -1212,81 +1411,33 @@ export function usePreviousPeriodRosterQuery(year: string, month: string) {
         return { periodStart: prevStart, periodEnd: prevEnd, periodId: null, assignments: [] };
       }
 
-      if (prevPeriod.status === 'draft') {
-        const [{ data: draftRows }, { data: reqRows }] = await Promise.all([
-          supabase
-            .from('roster_draft_assignments')
-            .select('staff_id, duty_date, shift_code')
-            .eq('period_id', prevPeriod.id),
-          supabase
-            .from('roster_requests')
-            .select('staff_id, start_date, requested_shift_code')
-            .gte('start_date', prevStart)
-            .lte('start_date', prevEnd)
-            .in('status', ['active', 'submitted', 'approved']),
-        ]);
-
-        const seen = new Set<string>();
-        const list: Array<{ staffId: number; dutyDate: string; shiftCode: string }> = [];
-        for (const r of draftRows ?? []) {
-          seen.add(`${r.staff_id}:${r.duty_date}`);
-          list.push({ staffId: r.staff_id, dutyDate: r.duty_date, shiftCode: r.shift_code });
-        }
-        for (const r of reqRows ?? []) {
-          const key = `${r.staff_id}:${r.start_date}`;
-          if (!seen.has(key) && r.requested_shift_code) {
-            seen.add(key);
-            list.push({
-              staffId: r.staff_id,
-              dutyDate: r.start_date,
-              shiftCode: r.requested_shift_code.toUpperCase(),
-            });
-          }
-        }
-        return {
-          periodStart: prevStart,
-          periodEnd: prevEnd,
-          periodId: prevPeriod.id,
-          assignments: list,
-        };
-      }
-
-      // Published / amended / closed: load latest publication's planned assignments
-      const { data: pub } = await supabase
-        .from('roster_publications')
-        .select('id')
-        .eq('period_id', prevPeriod.id)
-        .order('publication_version', { ascending: false })
-        .limit(1)
-        .maybeSingle();
-
-      if (!pub) {
-        return {
-          periodStart: prevStart,
-          periodEnd: prevEnd,
-          periodId: prevPeriod.id,
-          assignments: [],
-        };
-      }
-
-      const { data: plannedRows } = await supabase
-        .from('roster_planned_assignments')
-        .select('staff_id, duty_date, shift_code')
-        .eq('publication_id', pub.id);
-
-      return {
-        periodStart: prevStart,
-        periodEnd: prevEnd,
-        periodId: prevPeriod.id,
-        assignments: (plannedRows ?? []).map((r) => ({
-          staffId: r.staff_id,
-          dutyDate: r.duty_date,
-          shiftCode: r.shift_code,
-        })),
-      };
+      return fetchPriorPeriodSnapshot(prevPeriod);
     },
     enabled: Boolean(prevStart && prevEnd),
     staleTime: 1000 * 60 * 5,
+  });
+}
+
+export function usePriorPeriodsHistoryQuery(
+  currentPeriodStart: string,
+  allPeriods: readonly RosterPeriodRow[],
+) {
+  const priorPeriods = allPeriods
+    .filter(
+      (p) => p.period_start >= GOFF_ROLLOVER_START_DATE && p.period_start < currentPeriodStart,
+    )
+    .sort((a, b) => b.period_start.localeCompare(a.period_start))
+    .slice(0, 12)
+    .reverse();
+
+  const signature = priorPeriods.map((p) => `${p.id}:${p.status}:${p.revision}`).join(',');
+
+  return useQuery({
+    queryKey: ['rosters', 'prior-periods-history', currentPeriodStart, signature] as const,
+    queryFn: async (): Promise<PriorPeriodRosterSnapshot[]> =>
+      Promise.all(priorPeriods.map((p) => fetchPriorPeriodSnapshot(p))),
+    enabled: Boolean(currentPeriodStart && priorPeriods.length > 0),
+    staleTime: 1000 * 60 * 2,
   });
 }
 
@@ -1359,11 +1510,44 @@ export function useUpsertGoffOpeningBalanceMutation(
     },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.rosters.goffLedger() });
+      void queryClient.invalidateQueries({ queryKey: ['rosters', 'prior-periods-history'] });
       if (periodMeta) {
         void queryClient.invalidateQueries({
           queryKey: queryKeys.rosters.period(periodMeta.year, periodMeta.month),
         });
       }
+    },
+  });
+}
+
+export function useDeleteGoffOpeningBalanceMutation(
+  periodId: number,
+  periodMeta?: RosterPeriodMeta,
+) {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: { staffId: number }) => {
+      let query = supabase
+        .from('goff_ledger')
+        .delete()
+        .eq('staff_id', payload.staffId)
+        .eq('transaction_type', 'opening_balance');
+
+      if (periodId > 0) {
+        query = query.eq('period_id', periodId);
+      } else if (periodMeta) {
+        query = query.eq('effective_date', `${periodMeta.year}-${periodMeta.month}-01`);
+      } else {
+        return;
+      }
+
+      const { error } = await query;
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.rosters.goffLedger() });
+      void queryClient.invalidateQueries({ queryKey: ['rosters', 'prior-periods-history'] });
     },
   });
 }
@@ -1462,6 +1646,98 @@ export type SendStaffTelegramResult = {
   telegramMessageId?: string;
   error?: string;
 };
+
+export async function fetchPeriodAssignmentsReadOnly(
+  periodId: number,
+  status: string,
+): Promise<Assignment[]> {
+  if (!periodId) return [];
+
+  if (status === 'draft') {
+    const { data, error } = await supabase
+      .from('roster_draft_assignments')
+      .select('staff_id, duty_date, shift_code, cell_note')
+      .eq('period_id', periodId);
+    if (error) throw error;
+    return (data ?? []).map((r) => ({
+      staffId: r.staff_id,
+      dutyDate: r.duty_date,
+      shiftCode: r.shift_code,
+      note: r.cell_note ?? undefined,
+    }));
+  }
+
+  const [{ data: plannedRows, error: plannedErr }, { data: eventRows, error: eventsErr }] =
+    await Promise.all([
+      supabase
+        .from('roster_planned_assignments')
+        .select('staff_id, duty_date, shift_code, cell_note')
+        .eq('period_id', periodId),
+      supabase
+        .from('roster_amendment_events')
+        .select('*')
+        .eq('period_id', periodId)
+        .eq('status', 'active')
+        .order('created_at', { ascending: true }),
+    ]);
+
+  if (plannedErr) throw plannedErr;
+  if (eventsErr) throw eventsErr;
+
+  const planned: Assignment[] = (plannedRows ?? []).map((r) => ({
+    staffId: r.staff_id,
+    dutyDate: r.duty_date,
+    shiftCode: r.shift_code,
+    note: r.cell_note ?? undefined,
+  }));
+
+  const eventsList = eventRows ?? [];
+  if (eventsList.length === 0) {
+    return planned;
+  }
+
+  const eventIds = eventsList.map((e) => e.id);
+  const { data: lineRows, error: linesErr } = await supabase
+    .from('roster_amendment_lines')
+    .select('*')
+    .in('event_id', eventIds)
+    .order('id', { ascending: true });
+
+  if (linesErr) throw linesErr;
+
+  const linesByEvent = new Map<number, AmendmentLineItem[]>();
+  for (const l of lineRows ?? []) {
+    const arr = linesByEvent.get(l.event_id) ?? [];
+    arr.push({
+      id: l.id,
+      eventId: l.event_id,
+      periodId: l.period_id,
+      staffId: l.staff_id,
+      dutyDate: l.duty_date,
+      lineAction: l.line_action as AmendmentLineAction,
+      fromShiftCode: l.from_shift_code,
+      toShiftCode: l.to_shift_code,
+      notes: l.notes,
+    });
+    linesByEvent.set(l.event_id, arr);
+  }
+
+  const amendmentEvents: AmendmentEvent[] = eventsList.map((e) => ({
+    id: e.id,
+    periodId: e.period_id,
+    category: e.category as AmendmentCategory,
+    reason: e.reason,
+    status: e.status as 'active' | 'reversed',
+    reversedByEventId: e.reversed_by_event_id,
+    reversalReason: e.reversal_reason,
+    operationId: e.operation_id,
+    createdBy: e.created_by,
+    createdAt: e.created_at,
+    lines: linesByEvent.get(e.id) ?? [],
+  }));
+
+  return computeCurrentAssignments(planned, amendmentEvents);
+}
 
 export function useSendStaffTelegramMutation(periodId: number) {
   const queryClient = useQueryClient();

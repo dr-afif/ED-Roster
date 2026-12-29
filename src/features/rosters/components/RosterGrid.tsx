@@ -34,6 +34,7 @@ export interface RosterGridProps {
   amendedCellKeys?: ReadonlySet<string>;
   dirtyCellKeys?: ReadonlySet<string>;
   explicitAssignmentKeys?: ReadonlySet<string>;
+  workingShiftCodes?: ReadonlySet<string>;
   hideLegend?: boolean;
 }
 
@@ -95,9 +96,11 @@ export function RosterGrid({
   amendedCellKeys,
   dirtyCellKeys,
   explicitAssignmentKeys,
+  workingShiftCodes,
   hideLegend = false,
 }: RosterGridProps) {
-  void shiftDefinitions;
+  const shiftDefMap = new Map(shiftDefinitions.map((d) => [d.code.toUpperCase(), d]));
+  const effectiveWorkingShifts = workingShiftCodes ?? WORKING_SHIFTS;
 
   // Map assignments by `staffId:date`
   const cellMap = new Map<string, Assignment>();
@@ -255,7 +258,7 @@ export function RosterGrid({
                       (selectedCell?.staffId === staff.id && selectedCell?.date === date) ||
                       Boolean(selectedRangeKeys?.has(`${staff.id}:${date}`));
 
-                    const isWorking = WORKING_SHIFTS.has(parsed.cleanShift);
+                    const isWorking = effectiveWorkingShifts.has(parsed.cleanShift);
                     const isOutOfService = !isStaffInServiceOnDate(staff, date) && !shiftCode;
                     const isCellDisabled =
                       isOutOfService ||
@@ -341,7 +344,11 @@ export function RosterGrid({
                           className={`relative flex items-center justify-center rounded-[6px] tracking-tight transition-transform overflow-hidden font-extrabold text-[10.5px] sm:text-[11px] lg:text-[10.5px] ${
                             isOutOfService
                               ? 'bg-[#F5F5F4] text-[#A8A29E] opacity-55'
-                              : getShiftToneClasses(displayShiftCode, isHonoredRequest)
+                              : getShiftToneClasses(
+                                  displayShiftCode,
+                                  isHonoredRequest,
+                                  shiftDefMap.get(displayParsed.cleanShift)?.color_token,
+                                )
                           } ${modOutlineClass} ${
                             isCellDisabled
                               ? isOutOfService

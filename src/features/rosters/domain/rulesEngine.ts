@@ -6,6 +6,7 @@ import {
   getMoWorkMode,
   isStaffInServiceOnDate,
   type Assignment,
+  type GoffDetailItem,
   type GoffPosition,
   type GoffProjection,
   type RosterIssue,
@@ -62,8 +63,20 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
     adjacentAssignments = [],
     holidays = [],
     ledger = [],
+    displacedOffAccruals = [],
     configuration,
   } = input;
+
+  const displacedNormalOffDatesByStaff = new Map<number, Set<string>>();
+  for (const c of displacedOffAccruals) {
+    if (normalizeShiftCode(c.originalShiftCode).base !== 'OFF') continue;
+    let dates = displacedNormalOffDatesByStaff.get(c.staffId);
+    if (!dates) {
+      dates = new Set<string>();
+      displacedNormalOffDatesByStaff.set(c.staffId, dates);
+    }
+    dates.add(c.dutyDate);
+  }
 
   const issues: RosterIssue[] = [];
   const weeklyOffResults: WeeklyOffResult[] = [];
@@ -109,6 +122,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
 
   // 2. Evaluate Weekly OFF and Sequences per person
   const deservedGoffByStaff = new Map<number, number>();
+  const pendingEarnDetailsByStaff = new Map<number, GoffDetailItem[]>();
   for (const person of people) {
     const staffAssignmentsMap = assignmentsByStaff.get(person.id) ?? new Map<string, Assignment>();
 
@@ -160,6 +174,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
       weekIdx: number;
       originalDeficit: number;
       remaining: number;
+      goffCompensated: number;
       coveredByWeeks: string[];
     };
     const openDeficits: DeficitTracker[] = [];
@@ -172,15 +187,23 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
       const { week, offResult, goffCount } = entry;
 
       if (offResult.status === 'short') {
-        const deficit = Math.max(1, offResult.requiredOff - offResult.actualOff);
-        const tracker: DeficitTracker = {
-          weekIdx: idx,
-          originalDeficit: deficit,
-          remaining: deficit,
-          coveredByWeeks: [],
-        };
-        openDeficits.push(tracker);
-        deficitByWeekIdx.set(idx, tracker);
+        const displacedDates = displacedNormalOffDatesByStaff.get(person.id);
+        const displacedInWeek = displacedDates
+          ? week.dates.filter((d) => displacedDates.has(d)).length
+          : 0;
+        const rawDeficit = Math.max(1, offResult.requiredOff - offResult.actualOff);
+        const netDeficit = Math.max(0, rawDeficit - displacedInWeek);
+        if (netDeficit > 0) {
+          const tracker: DeficitTracker = {
+            weekIdx: idx,
+            originalDeficit: netDeficit,
+            remaining: netDeficit,
+            goffCompensated: 0,
+            coveredByWeeks: [],
+          };
+          openDeficits.push(tracker);
+          deficitByWeekIdx.set(idx, tracker);
+        }
       } else {
         let surplusOff = Math.max(0, offResult.actualOff - offResult.requiredOff);
         let remainingGoff = goffCount;
@@ -197,6 +220,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
             const fromGoff = Math.min(remainingGoff, head.remaining - used);
             remainingGoff -= fromGoff;
             goffUsedForCompensation += fromGoff;
+            head.goffCompensated += fromGoff;
             used += fromGoff;
           }
           head.remaining -= used;
@@ -216,6 +240,7 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
       deservedGoffByStaff.set(person.id, totalDeservedGoff);
     }
 
+    const earnDetails: GoffDetailItem[] = [];
     for (let idx = 0; idx < personWeekEvals.length; idx++) {
       const entry = personWeekEvals[idx];
       if (!entry) continue;
@@ -223,12 +248,26 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
 
       if (offResult.status === 'short') {
         const tracker = deficitByWeekIdx.get(idx);
+        if (!tracker) continue;
+
+        const earnedAmount = tracker.remaining + tracker.goffCompensated;
+        if (earnedAmount > 0) {
+          earnDetails.push({
+            kind: 'earned',
+            amount: earnedAmount,
+            dateLabel: `${formatDateDmy(week.weekStart)} – ${formatDateDmy(week.weekEnd)}`,
+            reason:
+              tracker.remaining === 0
+                ? 'Missing weekly OFF (repaid by GOFF)'
+                : 'Missing weekly OFF',
+          });
+        }
         const reqStr = offResult.requiredOff === 1 ? '1 OFF' : '2 OFFs';
         const nightNote = offResult.hasQualifyingNight
           ? ' (Night duty worked requires 1 OFF)'
           : ' (No night duty worked requires 2 OFFs)';
 
-        if (tracker && tracker.remaining === 0) {
+        if (tracker.remaining === 0) {
           issues.push({
             id: `compensated-off-${person.id}-${week.weekStart}`,
             code: 'compensated_weekly_off',
@@ -241,11 +280,9 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
               'Weekly OFF deficit was compensated by surplus OFF/GOFF in a subsequent week.',
           });
         } else {
-          const uncompensated = tracker
-            ? tracker.remaining
-            : offResult.requiredOff - offResult.actualOff;
+          const uncompensated = tracker.remaining;
           const partialNote =
-            tracker && tracker.coveredByWeeks.length > 0
+            tracker.coveredByWeeks.length > 0
               ? ` (${tracker.originalDeficit - uncompensated} replaced in ${tracker.coveredByWeeks.map(formatDateDmy).join(', ')}; ${uncompensated} still owed)`
               : '';
           issues.push({
@@ -272,6 +309,9 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
             'Ensure adjacent month roster assignments are loaded for full compliance verification.',
         });
       }
+    }
+    if (earnDetails.length > 0) {
+      pendingEarnDetailsByStaff.set(person.id, earnDetails);
     }
 
     // B: Consecutive sequence & night bundle evaluation (skip non-clinical MOs)
@@ -340,12 +380,19 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
     // Count draft uses in current period (e.g. shifts assigned as GOFF)
     const staffAssignmentsMap = assignmentsByStaff.get(person.id) ?? new Map<string, Assignment>();
     let draftUses = 0;
+    const draftUseDetails: GoffDetailItem[] = [];
     for (const d of periodDates) {
       const a = staffAssignmentsMap.get(d);
       if (a) {
         const { base } = normalizeShiftCode(a.shiftCode);
         if (base === 'GOFF') {
           draftUses += 1;
+          draftUseDetails.push({
+            kind: 'used',
+            amount: 1,
+            dateLabel: formatDateDmy(d),
+            reason: `${a.shiftCode} shift`,
+          });
         }
       }
     }
@@ -372,6 +419,8 @@ export function evaluateRosterRules(input: RulesInput): RulesOutput {
       projectedBalance,
       pendingEarns,
       draftUses,
+      pendingEarnDetails: pendingEarnDetailsByStaff.get(person.id) ?? [],
+      draftUseDetails,
     });
   }
 

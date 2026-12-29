@@ -146,6 +146,13 @@ export type GoffPosition = {
   readonly activeReservations: number;
 };
 
+export type GoffDetailItem = {
+  readonly kind: 'earned' | 'used';
+  readonly amount: number;
+  readonly dateLabel: string;
+  readonly reason: string;
+};
+
 export type GoffProjection = {
   readonly staffId: number;
   readonly currentBalance: number;
@@ -153,6 +160,8 @@ export type GoffProjection = {
   readonly projectedBalance: number;
   readonly pendingEarns: number;
   readonly draftUses: number;
+  readonly pendingEarnDetails?: readonly GoffDetailItem[];
+  readonly draftUseDetails?: readonly GoffDetailItem[];
 };
 
 export type IssueSeverity = 'error' | 'warning' | 'info';
@@ -230,6 +239,11 @@ export type RulesInput = {
   readonly adjacentAssignments?: readonly Assignment[];
   readonly holidays?: readonly PublicHolidayEntry[];
   readonly ledger?: readonly GoffPosition[];
+  readonly displacedOffAccruals?: readonly {
+    readonly staffId: number;
+    readonly dutyDate: string;
+    readonly originalShiftCode: string;
+  }[];
   readonly configuration: VersionedRuleConfiguration;
 };
 

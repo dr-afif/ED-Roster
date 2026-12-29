@@ -414,6 +414,169 @@ describe('RosterTallyTables (Daily Coverage & Member Tallies)', () => {
     expect(sitiCells?.[leavesIdx]).toHaveTextContent('1');
   });
 
+  it('shows Weekends OFF days and full Sat+Sun weekends off in Individual Member Shift Tally', () => {
+    // 2027-01-02 (Sat), 2027-01-03 (Sun), 2027-01-09 (Sat), 2027-01-10 (Sun)
+    render(
+      <RosterTallyTables
+        periodDates={['2027-01-02', '2027-01-03', '2027-01-09', '2027-01-10']}
+        staffList={staffList}
+        assignments={[
+          // Dr Afif: Sat+Sun Jan 2-3 OFF (1 full weekend) + Sat Jan 9 GOFF = 3d, 1 full
+          { staffId: 1, dutyDate: '2027-01-02', shiftCode: 'OFF' },
+          { staffId: 1, dutyDate: '2027-01-03', shiftCode: 'OFF' },
+          { staffId: 1, dutyDate: '2027-01-09', shiftCode: 'GOFF' },
+          { staffId: 1, dutyDate: '2027-01-10', shiftCode: 'AM' },
+          // Dr Siti: PN on Sat Jan 2 (does NOT count as weekend off), AM on rest = 0
+          { staffId: 2, dutyDate: '2027-01-02', shiftCode: 'PN' },
+          { staffId: 2, dutyDate: '2027-01-03', shiftCode: 'AM' },
+        ]}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Individual Member Shift Tally/i }));
+
+    const wkndHeader = screen.getByRole('columnheader', { name: 'Wknd OFF' });
+    const headers = Array.from(wkndHeader.closest('tr')?.querySelectorAll('th') ?? []);
+    const wkndIdx = headers.indexOf(wkndHeader as HTMLTableCellElement);
+    expect(wkndIdx).toBeGreaterThan(-1);
+
+    const afifCells = screen.getByText('Dr Afif').closest('tr')?.querySelectorAll('td');
+    const sitiCells = screen.getByText('Dr Siti').closest('tr')?.querySelectorAll('td');
+
+    expect(afifCells?.[wkndIdx]).toHaveTextContent('3d');
+    expect(afifCells?.[wkndIdx]).toHaveTextContent('1 full');
+    expect(sitiCells?.[wkndIdx]).toHaveTextContent('0');
+  });
+
+  it('allows resetting a manually overridden GOFF Base back to auto rollover', () => {
+    const onSaveGoffBaseline = vi.fn();
+    const onResetGoffBaseline = vi.fn();
+    const goffByStaff = new Map([
+      [
+        1,
+        {
+          baseline: 4,
+          autoBaseline: 1,
+          isManualBaseline: true,
+          earnedThisMonth: 0,
+          usedThisMonth: 1,
+          balance: 3,
+        },
+      ],
+      [
+        2,
+        {
+          baseline: 2,
+          autoBaseline: 2,
+          isManualBaseline: false,
+          earnedThisMonth: 0,
+          usedThisMonth: 0,
+          balance: 2,
+        },
+      ],
+    ]);
+
+    render(
+      <RosterTallyTables
+        periodDates={periodDates}
+        staffList={staffList}
+        assignments={[]}
+        goffByStaff={goffByStaff}
+        previousMonthLabel="December 2026"
+        onSaveGoffBaseline={onSaveGoffBaseline}
+        onResetGoffBaseline={onResetGoffBaseline}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Individual Member Shift Tally/i }));
+
+    // Open inline editor for Dr Afif (manual override)
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: '4',
+      }),
+    );
+
+    const resetBtn = screen.getByRole('button', { name: 'Reset GOFF baseline to auto' });
+    fireEvent.click(resetBtn);
+    expect(onResetGoffBaseline).toHaveBeenCalledWith(1);
+  });
+
+  it('shows GOFF earned/used dates in a popover on hover and pins/closes on tap/click', () => {
+    const goffByStaff = new Map([
+      [
+        1,
+        {
+          baseline: 1,
+          autoBaseline: 1,
+          isManualBaseline: false,
+          earnedThisMonth: 1,
+          usedThisMonth: 1,
+          balance: 1,
+          earnedDetails: [
+            {
+              kind: 'earned' as const,
+              amount: 1,
+              dateLabel: '04-01-2027 – 10-01-2027',
+              reason: 'Missing weekly OFF',
+            },
+          ],
+          usedDetails: [
+            {
+              kind: 'used' as const,
+              amount: 1,
+              dateLabel: '15-01-2027',
+              reason: 'GOFF shift',
+            },
+          ],
+          carryForwardDetails: [
+            {
+              kind: 'earned' as const,
+              amount: 1,
+              dateLabel: '14-12-2026 – 20-12-2026',
+              reason: 'Missing weekly OFF',
+            },
+          ],
+        },
+      ],
+    ]);
+
+    render(
+      <RosterTallyTables
+        periodDates={periodDates}
+        staffList={staffList}
+        assignments={[]}
+        goffByStaff={goffByStaff}
+        previousMonthLabel="December 2026"
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Individual Member Shift Tally/i }));
+
+    const trigger = screen.getByRole('button', { name: 'GOFF breakdown for Dr Afif' });
+
+    // Hover opens popover with exact dates
+    fireEvent.mouseEnter(trigger);
+    expect(screen.getByRole('dialog', { name: 'GOFF breakdown for Dr Afif' })).toBeInTheDocument();
+    expect(screen.getByText('04-01-2027 – 10-01-2027')).toBeInTheDocument();
+    expect(screen.getByText('15-01-2027')).toBeInTheDocument();
+    expect(screen.getByText('14-12-2026 – 20-12-2026')).toBeInTheDocument();
+
+    // Mouse leave closes hover popover
+    fireEvent.mouseLeave(trigger);
+    expect(
+      screen.queryByRole('dialog', { name: 'GOFF breakdown for Dr Afif' }),
+    ).not.toBeInTheDocument();
+
+    // Click/tap pins popover (for mobile) with close button
+    fireEvent.click(trigger);
+    expect(screen.getByRole('dialog', { name: 'GOFF breakdown for Dr Afif' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Close GOFF breakdown' }));
+    expect(
+      screen.queryByRole('dialog', { name: 'GOFF breakdown for Dr Afif' }),
+    ).not.toBeInTheDocument();
+  });
+
   it('uses syncedThresholds and persists edits via onSaveThresholds', () => {
     const onSaveThresholds = vi.fn();
 

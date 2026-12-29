@@ -9,6 +9,7 @@ import {
   Download,
   FileSearch,
   FileText,
+  FlaskConical,
   FolderKanban,
   Home,
   Info,
@@ -50,6 +51,7 @@ type NavItem = {
 const ADMIN_NAV_ITEMS: readonly NavItem[] = [
   { label: 'Staff & Accounts', emoji: '👥', to: '/admin/staff', icon: Users },
   { label: 'Rules & Policies', emoji: '⚙️', to: '/admin/rules', icon: Scale },
+  { label: 'Shift Sandbox', emoji: '🧪', to: '/admin/sandbox', icon: FlaskConical },
   { label: 'Department Settings', emoji: '🛠️', to: '/admin/settings', icon: Settings },
   { label: 'Audit & Recovery', emoji: '📜', to: '/admin/audit', icon: FileSearch },
   { label: 'Sheets Migration', emoji: '🔄', to: '/admin/migration', icon: DatabaseBackup },
@@ -126,6 +128,7 @@ function getMobileHeaderTitle(pathname: string): string {
   if (pathname.startsWith('/profile')) return 'My Profile';
   if (pathname.startsWith('/admin/staff')) return 'Staff & Accounts';
   if (pathname.startsWith('/admin/rules')) return 'Rules & Policies';
+  if (pathname.startsWith('/admin/sandbox')) return 'Shift Sandbox';
   if (pathname.startsWith('/admin/settings')) return 'Dept Settings';
   if (pathname.startsWith('/admin/audit')) return 'Audit & Recovery';
   if (pathname.startsWith('/admin/migration')) return 'Sheets Migration';

@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   ChevronDown,
   ChevronRight,
   Pencil,
+  RotateCcw,
   Settings2,
   SlidersHorizontal,
   Users,
@@ -16,7 +18,9 @@ import {
   getMoWorkMode,
   isStaffInServiceOnDate,
   type Assignment,
+  type GoffDetailItem,
   type PublicHolidayEntry,
+  type ShiftSemanticDefinition,
   type StaffRosterIdentity,
   type StaffingThreshold,
 } from '../domain/types';
@@ -30,6 +34,9 @@ export interface MemberGoffSummary {
   earnedThisMonth: number;
   usedThisMonth: number;
   balance: number;
+  earnedDetails?: readonly GoffDetailItem[];
+  usedDetails?: readonly GoffDetailItem[];
+  carryForwardDetails?: readonly GoffDetailItem[];
 }
 
 interface RosterTallyTablesProps {
@@ -44,10 +51,12 @@ interface RosterTallyTablesProps {
   goffByStaff?: ReadonlyMap<number, MemberGoffSummary>;
   previousMonthLabel?: string;
   onSaveGoffBaseline?: (staffId: number, amount: number) => void;
+  onResetGoffBaseline?: (staffId: number) => void;
   isSavingGoffBaseline?: boolean;
   syncedThresholds?: SharedTallyThresholds;
   staffingThresholds?: readonly StaffingThreshold[];
   holidays?: readonly PublicHolidayEntry[];
+  customSemantics?: readonly ShiftSemanticDefinition[];
   onSaveThresholds?: (next: SharedTallyThresholds) => void | Promise<void>;
   isSavingThresholds?: boolean;
 }
@@ -77,10 +86,12 @@ export function RosterTallyTables({
   goffByStaff,
   previousMonthLabel,
   onSaveGoffBaseline,
+  onResetGoffBaseline,
   isSavingGoffBaseline = false,
   syncedThresholds,
   staffingThresholds,
   holidays,
+  customSemantics,
   onSaveThresholds,
   isSavingThresholds = false,
 }: RosterTallyTablesProps) {
@@ -95,6 +106,45 @@ export function RosterTallyTables({
   const [showMemberTally, setShowMemberTally] = useState(false);
   const [editingGoffStaffId, setEditingGoffStaffId] = useState<number | null>(null);
   const [editingGoffValue, setEditingGoffValue] = useState<string>('0');
+  const [hoveredGoffPopover, setHoveredGoffPopover] = useState<{
+    staffId: number;
+    rect: { top: number; bottom: number; left: number; width: number };
+  } | null>(null);
+  const [pinnedGoffPopover, setPinnedGoffPopover] = useState<{
+    staffId: number;
+    rect: { top: number; bottom: number; left: number; width: number };
+  } | null>(null);
+  const goffPopoverRef = useRef<HTMLDivElement | null>(null);
+  const activeGoffPopover = pinnedGoffPopover ?? hoveredGoffPopover;
+
+  useEffect(() => {
+    if (!pinnedGoffPopover) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (goffPopoverRef.current?.contains(target)) return;
+      if (target.closest('[data-goff-trigger="true"]')) return;
+      setPinnedGoffPopover(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPinnedGoffPopover(null);
+      }
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [pinnedGoffPopover]);
+
+  useEffect(() => {
+    if (!hoveredGoffPopover) return;
+    const onScroll = () => setHoveredGoffPopover(null);
+    window.addEventListener('scroll', onScroll, true);
+    return () => window.removeEventListener('scroll', onScroll, true);
+  }, [hoveredGoffPopover]);
 
   if (!areThresholdsEqual(prevTallyThresholds, effectiveStoredThresholds)) {
     setPrevTallyThresholds(effectiveStoredThresholds);
@@ -143,6 +193,8 @@ export function RosterTallyTables({
       night: number;
       pn: number;
       off: number;
+      weekendOffDays: number;
+      fullWeekendsOff: number;
       goff: number;
       al: number;
       ghka: number;
@@ -151,6 +203,7 @@ export function RosterTallyTables({
       unassigned: number;
     }
   >();
+  const weekendOffDatesByStaff = new Map<number, Set<string>>();
   for (const staff of staffList) {
     let inServiceDays = 0;
     for (const date of periodDates) {
@@ -164,6 +217,8 @@ export function RosterTallyTables({
       night: 0,
       pn: 0,
       off: 0,
+      weekendOffDays: 0,
+      fullWeekendsOff: 0,
       goff: 0,
       al: 0,
       ghka: 0,
@@ -171,6 +226,7 @@ export function RosterTallyTables({
       totalWorked: 0,
       unassigned: inServiceDays,
     });
+    weekendOffDatesByStaff.set(staff.id, new Set<string>());
   }
 
   const staffById = new Map(staffList.map((s) => [s.id, s]));
@@ -205,6 +261,9 @@ export function RosterTallyTables({
   }
 
   const countedMemberDateKeys = new Set<string>();
+  const customSemanticByCode = new Map(
+    (customSemantics ?? []).map((s) => [s.shiftCode.toUpperCase(), s]),
+  );
 
   for (const a of effectiveEntries) {
     const code = cleanShiftCode(a.shiftCode);
@@ -231,14 +290,14 @@ export function RosterTallyTables({
       continue;
     }
 
-    const isAm = code === 'AM' || code === 'AMX' || (workMode === 'oh_clinical' && code === 'OH');
-    const isPm = code === 'PM' || code === 'PMX';
-    const isNight =
+    let isAm = code === 'AM' || code === 'AMX' || (workMode === 'oh_clinical' && code === 'OH');
+    let isPm = code === 'PM' || code === 'PMX';
+    let isNight =
       code === 'ND' || code === 'NIGHT' || code === 'ON' || code === 'ON1' || code === 'ON2';
-    const isPostNight = code === 'PN';
+    let isPostNight = code === 'PN';
     const isOff = code === 'OFF';
     const isGoff = code === 'GOFF';
-    const isLeave =
+    let isLeave =
       !(workMode === 'oh_clinical' && code === 'OH') &&
       [
         'AL',
@@ -254,6 +313,20 @@ export function RosterTallyTables({
         'MATERNITY',
         'UNPAID',
       ].includes(code);
+
+    const customSem =
+      !isAm && !isPm && !isNight && !isPostNight && !isOff && !isGoff && !isLeave
+        ? customSemanticByCode.get(code)
+        : undefined;
+    let isCustomWorkedNoBucket = false;
+    if (customSem) {
+      if (customSem.bucket === 'am') isAm = true;
+      else if (customSem.bucket === 'pm') isPm = true;
+      else if (customSem.bucket === 'night') isNight = true;
+      else if (customSem.semanticClass === 'transparent') isPostNight = true;
+      else if (customSem.semanticClass === 'worked') isCustomWorkedNoBucket = true;
+      else if (customSem.semanticClass === 'reset') isLeave = true;
+    }
 
     if (day) {
       if (isAm) day.am += 1;
@@ -271,7 +344,7 @@ export function RosterTallyTables({
       } else if (isPm) {
         mem.pm += 1;
         mem.totalWorked += 1;
-      } else if (code === 'MEDSB') {
+      } else if (code === 'MEDSB' || isCustomWorkedNoBucket) {
         mem.totalWorked += 1;
       } else if (isNight) {
         mem.night += 1;
@@ -286,6 +359,28 @@ export function RosterTallyTables({
         mem.leave += 1;
         if (code === 'AL') mem.al += 1;
         if (code === 'GHKA') mem.ghka += 1;
+      }
+
+      if (periodDateSet.has(a.dutyDate) && (isOff || isGoff || isLeave)) {
+        const utcDay = new Date(`${a.dutyDate}T00:00:00Z`).getUTCDay();
+        if (utcDay === 0 || utcDay === 6) {
+          weekendOffDatesByStaff.get(a.staffId)?.add(a.dutyDate);
+        }
+      }
+    }
+  }
+
+  for (const [staffId, mem] of memberTally.entries()) {
+    const offDates = weekendOffDatesByStaff.get(staffId);
+    if (!offDates || offDates.size === 0) continue;
+    mem.weekendOffDays = offDates.size;
+    for (const satDate of periodDates) {
+      const d = new Date(`${satDate}T00:00:00Z`);
+      if (d.getUTCDay() !== 6) continue;
+      d.setUTCDate(d.getUTCDate() + 1);
+      const sunDate = d.toISOString().slice(0, 10);
+      if (periodDateSet.has(sunDate) && offDates.has(satDate) && offDates.has(sunDate)) {
+        mem.fullWeekendsOff += 1;
       }
     }
   }
@@ -656,6 +751,12 @@ export function RosterTallyTables({
                     <span className="sr-only">Total</span>Worked
                   </th>
                   <th className="px-2 py-2 text-[#15803D]">OFF</th>
+                  <th
+                    className="px-2 py-2 text-[#0F766E]"
+                    title="Weekend days off (Sat/Sun: OFF, GOFF, or Leave) and complete Sat+Sun weekends off"
+                  >
+                    Wknd OFF
+                  </th>
                   {goffByStaff ? (
                     <th
                       className="px-2 py-2 text-[#57534E]"
@@ -694,6 +795,8 @@ export function RosterTallyTables({
                     night: 0,
                     pn: 0,
                     off: 0,
+                    weekendOffDays: 0,
+                    fullWeekendsOff: 0,
                     goff: 0,
                     al: 0,
                     ghka: 0,
@@ -733,6 +836,23 @@ export function RosterTallyTables({
                       </td>
                       <td className="px-2 py-2 font-bold text-[#15803D] tabular-nums">
                         {stats.off}
+                      </td>
+                      <td
+                        className="px-2 py-2 tabular-nums"
+                        title={`${stats.weekendOffDays} weekend day(s) off (Sat/Sun) · ${stats.fullWeekendsOff} full Sat+Sun weekend(s) off`}
+                      >
+                        {stats.weekendOffDays > 0 ? (
+                          <div className="inline-flex flex-col items-center leading-tight">
+                            <span className="font-extrabold text-[#0F766E]">
+                              {stats.weekendOffDays}d
+                            </span>
+                            <span className="text-[9px] font-semibold text-[#78716C]">
+                              {stats.fullWeekendsOff} full
+                            </span>
+                          </div>
+                        ) : (
+                          <span className="font-bold text-[#A8A29E]">0</span>
+                        )}
                       </td>
                       {goffByStaff ? (
                         <td className="px-2 py-1.5 tabular-nums">
@@ -782,6 +902,21 @@ export function RosterTallyTables({
                                   >
                                     <Check className="h-3 w-3" />
                                   </button>
+                                  {g.isManualBaseline && onResetGoffBaseline ? (
+                                    <button
+                                      type="button"
+                                      disabled={isSavingGoffBaseline}
+                                      onClick={() => {
+                                        onResetGoffBaseline(staff.id);
+                                        setEditingGoffStaffId(null);
+                                      }}
+                                      title={`Reset to auto rollover (${g.autoBaseline})`}
+                                      className="rounded bg-[#F5F3FF] p-0.5 text-[#6D28D9] hover:bg-[#EDE9FE] cursor-pointer"
+                                      aria-label="Reset GOFF baseline to auto"
+                                    >
+                                      <RotateCcw className="h-3 w-3" />
+                                    </button>
+                                  ) : null}
                                   <button
                                     type="button"
                                     onClick={() => setEditingGoffStaffId(null)}
@@ -804,8 +939,8 @@ export function RosterTallyTables({
                                 }}
                                 title={
                                   g.isManualBaseline
-                                    ? `Manual override: ${g.baseline} (auto from ${previousMonthLabel || 'last month'}: ${g.autoBaseline}). Click to edit.`
-                                    : `Auto carry-forward from ${previousMonthLabel || 'last month'}: ${g.autoBaseline}. Click to adjust.`
+                                    ? `Manual override: ${g.baseline} (auto from ${previousMonthLabel || 'previous month'} closing balance: ${g.autoBaseline}). Click to edit or reset.`
+                                    : `Auto carry-forward from ${previousMonthLabel || 'previous month'} closing balance: ${g.autoBaseline}. Click to override.`
                                 }
                                 className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold transition ${
                                   g.isManualBaseline
@@ -833,13 +968,54 @@ export function RosterTallyTables({
                                   : g.balance > 0
                                     ? 'bg-[#F3E8FF] text-[#6B21A8] border-[#D8B4FE]'
                                     : 'bg-[#F5F5F4] text-[#57534E] border-[#E7E5E4]';
+                              const isPopoverOpen = activeGoffPopover?.staffId === staff.id;
                               return (
-                                <div
-                                  className="inline-flex flex-col items-center leading-tight"
-                                  title={`Baseline: ${g.baseline} | Earned this month: +${g.earnedThisMonth} | Used this month: -${g.usedThisMonth} | Balance: ${g.balance}`}
+                                <button
+                                  type="button"
+                                  data-goff-trigger="true"
+                                  aria-label={`GOFF breakdown for ${staff.rosterName}`}
+                                  aria-expanded={isPopoverOpen}
+                                  onMouseEnter={(e) => {
+                                    if (pinnedGoffPopover) return;
+                                    const r = e.currentTarget.getBoundingClientRect();
+                                    setHoveredGoffPopover({
+                                      staffId: staff.id,
+                                      rect: {
+                                        top: r.top,
+                                        bottom: r.bottom,
+                                        left: r.left,
+                                        width: r.width,
+                                      },
+                                    });
+                                  }}
+                                  onMouseLeave={() => {
+                                    setHoveredGoffPopover((prev) =>
+                                      prev?.staffId === staff.id ? null : prev,
+                                    );
+                                  }}
+                                  onClick={(e) => {
+                                    const r = e.currentTarget.getBoundingClientRect();
+                                    setHoveredGoffPopover(null);
+                                    setPinnedGoffPopover((prev) =>
+                                      prev?.staffId === staff.id
+                                        ? null
+                                        : {
+                                            staffId: staff.id,
+                                            rect: {
+                                              top: r.top,
+                                              bottom: r.bottom,
+                                              left: r.left,
+                                              width: r.width,
+                                            },
+                                          },
+                                    );
+                                  }}
+                                  className="inline-flex flex-col items-center leading-tight cursor-pointer focus:outline-none"
                                 >
                                   <span
-                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${balClass}`}
+                                    className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[10.5px] font-extrabold ${balClass} ${
+                                      isPopoverOpen ? 'ring-2 ring-[#6D28D9]/30' : ''
+                                    }`}
                                   >
                                     {g.balance > 0 ? `+${g.balance}` : g.balance}
                                   </span>
@@ -850,7 +1026,7 @@ export function RosterTallyTables({
                                       {g.usedThisMonth > 0 ? `-${g.usedThisMonth}` : ''}
                                     </span>
                                   ) : null}
-                                </div>
+                                </button>
                               );
                             })()
                           : stats.goff}
@@ -896,6 +1072,159 @@ export function RosterTallyTables({
           </div>
         ) : null}
       </div>
+
+      {activeGoffPopover && goffByStaff
+        ? (() => {
+            const staff = staffList.find((s) => s.id === activeGoffPopover.staffId);
+            const g = goffByStaff.get(activeGoffPopover.staffId);
+            if (!staff || !g) return null;
+
+            const isPinned = pinnedGoffPopover?.staffId === activeGoffPopover.staffId;
+            const popoverWidth = 276;
+            const viewportWidth = typeof window !== 'undefined' ? window.innerWidth : 1024;
+            const rawLeft =
+              activeGoffPopover.rect.left + activeGoffPopover.rect.width / 2 - popoverWidth / 2;
+            const clampedLeft = Math.max(8, Math.min(viewportWidth - popoverWidth - 8, rawLeft));
+            const placeBelow = activeGoffPopover.rect.top < 220;
+            const topPos = placeBelow
+              ? activeGoffPopover.rect.bottom + 8
+              : activeGoffPopover.rect.top - 8;
+
+            const earnedItems = g.earnedDetails ?? [];
+            const usedItems = g.usedDetails ?? [];
+            const carryItems = !g.isManualBaseline ? (g.carryForwardDetails ?? []) : [];
+
+            return createPortal(
+              <div
+                ref={goffPopoverRef}
+                role="dialog"
+                aria-label={`GOFF breakdown for ${staff.rosterName}`}
+                style={{
+                  position: 'fixed',
+                  left: `${clampedLeft}px`,
+                  top: `${topPos}px`,
+                  transform: placeBelow ? 'none' : 'translateY(-100%)',
+                  width: `${popoverWidth}px`,
+                }}
+                className={`z-[60] max-w-[calc(100vw-16px)] rounded-2xl border border-[#E7E5E4] bg-white p-3 text-left text-[11px] shadow-[0_14px_34px_-8px_rgba(28,25,23,0.24)] ${
+                  isPinned ? 'pointer-events-auto' : 'pointer-events-none'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2 border-b border-[#F5F5F4] pb-1.5">
+                  <div className="font-extrabold text-[#18181B] truncate">
+                    {staff.rosterName} — GOFF Breakdown
+                  </div>
+                  {isPinned ? (
+                    <button
+                      type="button"
+                      onClick={() => setPinnedGoffPopover(null)}
+                      className="rounded-full p-0.5 text-[#78716C] hover:bg-[#F5F5F4] hover:text-[#18181B] cursor-pointer"
+                      aria-label="Close GOFF breakdown"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="mt-1.5 flex items-center justify-between rounded-lg bg-[#FAF8F5] px-2 py-1 text-[10px] font-bold text-[#57534E]">
+                  <span>
+                    Base: <strong className="text-[#18181B]">{g.baseline}</strong> (
+                    {g.isManualBaseline ? 'Manual' : 'Auto'})
+                  </span>
+                  <span>
+                    Balance:{' '}
+                    <strong className={g.balance < 0 ? 'text-[#B91C1C]' : 'text-[#6B21A8]'}>
+                      {g.balance > 0 ? `+${g.balance}` : g.balance}
+                    </strong>
+                  </span>
+                </div>
+
+                <div className="mt-2 space-y-2 max-h-60 overflow-y-auto pr-0.5">
+                  <div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#047857]">
+                      Earned this month (+{g.earnedThisMonth})
+                    </div>
+                    {earnedItems.length > 0 ? (
+                      <ul className="mt-1 space-y-1">
+                        {earnedItems.map((item, idx) => (
+                          <li
+                            key={`e-${idx}-${item.dateLabel}`}
+                            className="flex items-start justify-between gap-2 text-[10.5px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#18181B]">{item.dateLabel}</span>
+                              <span className="text-[#78716C]"> · {item.reason}</span>
+                            </div>
+                            <span className="shrink-0 font-extrabold text-[#047857] tabular-nums">
+                              +{item.amount}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="mt-0.5 text-[10px] text-[#A8A29E]">None this month</div>
+                    )}
+                  </div>
+
+                  <div>
+                    <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#6D28D9]">
+                      Used this month (-{g.usedThisMonth})
+                    </div>
+                    {usedItems.length > 0 ? (
+                      <ul className="mt-1 space-y-1">
+                        {usedItems.map((item, idx) => (
+                          <li
+                            key={`u-${idx}-${item.dateLabel}`}
+                            className="flex items-start justify-between gap-2 text-[10.5px]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold text-[#18181B]">{item.dateLabel}</span>
+                              <span className="text-[#78716C]"> · {item.reason}</span>
+                            </div>
+                            <span className="shrink-0 font-extrabold text-[#6D28D9] tabular-nums">
+                              -{item.amount}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <div className="mt-0.5 text-[10px] text-[#A8A29E]">None this month</div>
+                    )}
+                  </div>
+
+                  {carryItems.length > 0 ? (
+                    <div className="border-t border-[#F5F5F4] pt-1.5">
+                      <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#78716C]">
+                        Prior month activity (rollover)
+                      </div>
+                      <ul className="mt-1 space-y-1">
+                        {carryItems.map((item, idx) => (
+                          <li
+                            key={`c-${idx}-${item.dateLabel}`}
+                            className="flex items-start justify-between gap-2 text-[10px] text-[#57534E]"
+                          >
+                            <div className="min-w-0">
+                              <span className="font-bold">{item.dateLabel}</span>
+                              <span className="text-[#78716C]"> · {item.reason}</span>
+                            </div>
+                            <span
+                              className={`shrink-0 font-extrabold tabular-nums ${
+                                item.kind === 'earned' ? 'text-[#047857]' : 'text-[#6D28D9]'
+                              }`}
+                            >
+                              {item.kind === 'earned' ? `+${item.amount}` : `-${item.amount}`}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                </div>
+              </div>,
+              document.body,
+            );
+          })()
+        : null}
     </div>
   );
 }

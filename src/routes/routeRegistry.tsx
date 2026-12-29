@@ -81,6 +81,12 @@ export const appChildRoutes: RouteObject[] = [
     }),
   },
   {
+    path: 'admin/sandbox',
+    lazy: async () => ({
+      Component: (await import('@/features/rosters')).RosterSandboxRoute,
+    }),
+  },
+  {
     path: 'admin/settings',
     lazy: async () => ({
       Component: (await import('@/features/settings')).SettingsAdminRoute,

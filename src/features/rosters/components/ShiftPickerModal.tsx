@@ -10,6 +10,7 @@ interface ShiftPickerModalProps {
   initialNote?: string;
   moNote?: string;
   shiftDefinitions: readonly ShiftDefinitionRow[];
+  workingShiftCodes?: ReadonlySet<string>;
   isOpen: boolean;
   onClose: () => void;
   onSelectShift: (code: string, note?: string) => void;
@@ -25,11 +26,13 @@ export function ShiftPickerModal({
   initialNote = '',
   moNote,
   shiftDefinitions,
+  workingShiftCodes,
   isOpen,
   onClose,
   onSelectShift,
   onClearShift,
 }: ShiftPickerModalProps) {
+  const effectiveWorkingShifts = workingShiftCodes ?? WORKING_SHIFTS;
   const initialParsed = stripShiftModifiers(currentCode);
   const propKey = `${isOpen}:${staff.id}:${date}:${currentCode ?? ''}:${initialNote}`;
   const [prevPropKey, setPrevPropKey] = useState(propKey);
@@ -48,7 +51,7 @@ export function ShiftPickerModal({
     }
   }
 
-  const isWorking = WORKING_SHIFTS.has(pickedCode);
+  const isWorking = effectiveWorkingShifts.has(pickedCode);
   const standbyDisabled = !pickedCode || isWorking;
   const extendedDisabled = !isWorking;
 
@@ -115,12 +118,14 @@ export function ShiftPickerModal({
                 type="button"
                 onClick={() => {
                   setPickedCode(codeUpper);
-                  const nextWorking = WORKING_SHIFTS.has(codeUpper);
+                  const nextWorking = effectiveWorkingShifts.has(codeUpper);
                   if (nextWorking) setIsStandby(false);
                   else setIsExtended(false);
                 }}
                 className={`flex min-h-[52px] flex-col items-center justify-center rounded-[16px] px-2 py-2.5 text-center transition-all cursor-pointer active:scale-[0.97] ${getShiftToneClasses(
                   s.code,
+                  false,
+                  s.color_token,
                 )} ${
                   isSelected
                     ? 'ring-2 ring-[#18181B] ring-offset-2 font-extrabold'

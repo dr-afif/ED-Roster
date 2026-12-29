@@ -46,9 +46,14 @@ vi.mock('../data/rosterQueries', () => ({
     data: { periodStart: '', periodEnd: '', periodId: null, assignments: [] },
     isLoading: false,
   }),
+  usePriorPeriodsHistoryQuery: () => ({
+    data: [],
+    isLoading: false,
+  }),
   useGoffLedgerQuery: () => ({ data: [], isLoading: false }),
   useUpdateRosterPeriodMemoMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useUpsertGoffOpeningBalanceMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteGoffOpeningBalanceMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useRosterPeriodQuery: () => ({
     data: {
       id: 1,

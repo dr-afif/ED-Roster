@@ -1,18 +1,22 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   FileText,
+  RefreshCw,
   ShieldAlert,
   Unlock,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isAdminPtpoUser, isEpUser, useAuth } from '@/platform/auth';
+import { queryKeys } from '@/platform/query';
 import type { Json } from '@/platform/supabase/database.types';
 import {
   FIRST_NATIVE_ROSTER_PERIOD,
+  formatDateDmy,
   formatRosterPeriodLabel,
   getMalaysiaYearMonth,
   isValidRosterYearMonth,
@@ -46,14 +50,17 @@ import {
   type ShiftSemanticRow,
   type StaffingThresholdRow,
   useAmendmentEventsQuery,
+  useAllRosterPeriodsQuery,
   useBatchSaveDraftAssignmentsMutation,
   useBatchUpsertEpAssignmentsMutation,
   useDeleteDraftAssignmentMutation,
+  useDeleteGoffOpeningBalanceMutation,
   useDraftAssignmentsQuery,
   useGoffLedgerQuery,
   usePeriodShiftRequestsQuery,
   usePlannedAssignmentsQuery,
   usePreviousPeriodRosterQuery,
+  usePriorPeriodsHistoryQuery,
   usePublicHolidaysQuery,
   usePublishRosterMutation,
   useRosterEpAssignmentsQuery,
@@ -74,8 +81,11 @@ import {
 import { computeCurrentAssignments } from '../domain/amendments';
 import {
   computePeriodGoffPosition,
+  computePriorPeriodGoffActivity,
   detectOffDisplacementGoffAccruals,
+  GOFF_ROLLOVER_START_DATE,
   type PeriodGoffBreakdown,
+  type PriorPeriodGoffActivity,
 } from '../domain/goff';
 import { enrichSparseRosterForDisplay } from '../domain/prototypeFallback';
 import { evaluateRosterRules, getDatesInRange } from '../domain/rulesEngine';
@@ -87,6 +97,7 @@ import {
 import {
   sortStaffByWorkMode,
   type Assignment,
+  type GoffDetailItem,
   type PublicHolidayEntry,
   type RosterIssue,
   type RosterOperationalViewMode,
@@ -117,12 +128,22 @@ const PALETTE_CODES = [
   'COURT',
 ] as const;
 
-type PaintHistoryEntry = {
+type CellHistoryDelta = {
   staffId: number;
   dutyDate: string;
   prevCode?: string;
   nextCode?: string;
+  prevPendingHadKey?: boolean;
+  prevPendingValue?: string;
+  nextPendingValue?: string;
 };
+
+type EditHistoryStep = {
+  kind: 'persisted' | 'staged';
+  changes: CellHistoryDelta[];
+};
+
+const MAX_EDIT_HISTORY = 50;
 
 export function RosterPeriodRoute() {
   const navigate = useNavigate();
@@ -135,7 +156,9 @@ export function RosterPeriodRoute() {
   const periodLabel = formatRosterPeriodLabel(yyyy, mm);
 
   const { user } = useAuth();
+  const queryClient = useQueryClient();
   const showToast = useToast();
+  const [isRefreshing, setIsRefreshing] = useState(false);
   const isMobileViewport = useIsMobileViewport(1023);
   const isOwner = user?.role === 'owner';
   const isPtpoAdmin = isAdminPtpoUser(user);
@@ -183,8 +206,15 @@ export function RosterPeriodRoute() {
   const [fastFocus, setFastFocus] = useState<{ staffIdx: number; dateIdx: number } | null>(null);
   const [pendingFastEdits, setPendingFastEdits] = useState<Record<string, string>>({});
   const [isFastPaletteModalOpen, setIsFastPaletteModalOpen] = useState(false);
-  const [paintUndoStack, setPaintUndoStack] = useState<PaintHistoryEntry[]>([]);
-  const [paintRedoStack, setPaintRedoStack] = useState<PaintHistoryEntry[]>([]);
+  const [editUndoStack, setEditUndoStack] = useState<EditHistoryStep[]>([]);
+  const [editRedoStack, setEditRedoStack] = useState<EditHistoryStep[]>([]);
+  const periodHistoryKey = `${yyyy}-${mm}`;
+  const [prevPeriodHistoryKey, setPrevPeriodHistoryKey] = useState(periodHistoryKey);
+  if (prevPeriodHistoryKey !== periodHistoryKey) {
+    setPrevPeriodHistoryKey(periodHistoryKey);
+    setEditUndoStack([]);
+    setEditRedoStack([]);
+  }
   const [isMonthWheelOpen, setIsMonthWheelOpen] = useState(false);
   const [isRotatedOverlayOpen, setIsRotatedOverlayOpen] = useState(false);
 
@@ -272,7 +302,12 @@ export function RosterPeriodRoute() {
   );
   const { data: publicHolidays = [] } = usePublicHolidaysQuery();
   const { data: epAssignments = [] } = useRosterEpAssignmentsQuery(periodRow?.id);
+  const { data: allRosterPeriods = [] } = useAllRosterPeriodsQuery();
   const { data: prevPeriodRoster } = usePreviousPeriodRosterQuery(yyyy, mm);
+  const { data: priorPeriodsHistory = [] } = usePriorPeriodsHistoryQuery(
+    `${yyyy}-${mm}-01`,
+    allRosterPeriods,
+  );
   const { data: goffLedgerEntries = [] } = useGoffLedgerQuery();
 
   // Mutations
@@ -294,6 +329,7 @@ export function RosterPeriodRoute() {
     ruleVersionRow?.id ?? 1,
   );
   const upsertGoffBaselineMutation = useUpsertGoffOpeningBalanceMutation(periodId, periodMeta);
+  const deleteGoffBaselineMutation = useDeleteGoffOpeningBalanceMutation(periodId, periodMeta);
 
   const mappedThresholdsRows = useMemo<StaffingThreshold[]>(
     () =>
@@ -577,37 +613,63 @@ export function RosterPeriodRoute() {
     return py && pm ? formatRosterPeriodLabel(py, pm) : undefined;
   }, [prevPeriodRoster]);
 
-  const prevDeservedGoffByStaff = useMemo(() => {
-    const map = new Map<number, number>();
-    if (
-      !prevPeriodRoster?.periodStart ||
-      !prevPeriodRoster.periodEnd ||
-      prevPeriodRoster.assignments.length === 0 ||
-      moStaffList.length === 0
-    ) {
+  const priorGoffActivitiesByStaff = useMemo(() => {
+    const map = new Map<number, PriorPeriodGoffActivity[]>();
+    if (moStaffList.length === 0) {
       return map;
     }
-    const prevEval = evaluateRosterRules({
-      period: {
-        id: prevPeriodRoster.periodId ?? 0,
-        periodStart: prevPeriodRoster.periodStart,
-        periodEnd: prevPeriodRoster.periodEnd,
-        status: 'published',
-        revision: 0,
-      },
-      people: moStaffList,
-      assignments: prevPeriodRoster.assignments,
-      holidays: publicHolidays as PublicHolidayEntry[],
-      configuration: ruleConfig,
-    });
-    for (const proj of prevEval.goffProjections) {
-      const netCarry = Math.max(0, proj.pendingEarns - proj.draftUses);
-      if (netCarry > 0) {
-        map.set(proj.staffId, netCarry);
+
+    const orderedPriorSnapshots =
+      priorPeriodsHistory.length > 0
+        ? priorPeriodsHistory
+        : prevPeriodRoster?.periodStart &&
+            prevPeriodRoster.periodStart >= GOFF_ROLLOVER_START_DATE &&
+            prevPeriodRoster.periodEnd &&
+            prevPeriodRoster.assignments.length > 0
+          ? [
+              {
+                periodId: prevPeriodRoster.periodId,
+                periodStart: prevPeriodRoster.periodStart,
+                periodEnd: prevPeriodRoster.periodEnd,
+                plannedAssignments: prevPeriodRoster.plannedAssignments ?? [],
+                assignments: prevPeriodRoster.assignments,
+              },
+            ]
+          : [];
+
+    for (let i = 0; i < orderedPriorSnapshots.length; i += 1) {
+      const snap = orderedPriorSnapshots[i];
+      if (!snap || snap.periodStart < GOFF_ROLLOVER_START_DATE) continue;
+      const prevSnap = i > 0 ? orderedPriorSnapshots[i - 1] : undefined;
+      const activityByStaff = computePriorPeriodGoffActivity({
+        periodStart: snap.periodStart,
+        periodEnd: snap.periodEnd,
+        people: moStaffList,
+        assignments: snap.assignments,
+        plannedAssignments: snap.plannedAssignments,
+        adjacentAssignments: prevSnap?.assignments,
+        configuration: ruleConfig,
+      });
+
+      for (const staff of moStaffList) {
+        const act = activityByStaff.get(staff.id);
+        if (!act) continue;
+        const arr = map.get(staff.id) ?? [];
+        arr.push({
+          periodId: snap.periodId,
+          periodStart: snap.periodStart,
+          periodEnd: snap.periodEnd,
+          rosterEarned: act.rosterEarned,
+          rosterUsed: act.rosterUsed,
+          earnedDetails: act.earnedDetails,
+          usedDetails: act.usedDetails,
+        });
+        map.set(staff.id, arr);
       }
     }
+
     return map;
-  }, [prevPeriodRoster, moStaffList, publicHolidays, ruleConfig]);
+  }, [priorPeriodsHistory, prevPeriodRoster, moStaffList, ruleConfig]);
 
   const evaluatedStaffList = enrichedDisplay.staffList;
 
@@ -640,8 +702,23 @@ export function RosterPeriodRoute() {
       plannedAssignments,
       currentAssignments,
       ruleConfig.semantics ?? [],
+      {
+        periodStart: domainPeriod.periodStart,
+        periodEnd: domainPeriod.periodEnd,
+        people: evaluatedStaffList,
+        adjacentAssignments: prevPeriodRoster?.assignments,
+        configuration: ruleConfig,
+      },
     );
-  }, [plannedAssignments, currentAssignments, ruleConfig.semantics]);
+  }, [
+    plannedAssignments,
+    currentAssignments,
+    ruleConfig,
+    domainPeriod.periodStart,
+    domainPeriod.periodEnd,
+    evaluatedStaffList,
+    prevPeriodRoster?.assignments,
+  ]);
 
   const goffBreakdownsByStaff = useMemo(() => {
     const displacementByStaff = new Map<number, number>();
@@ -660,7 +737,9 @@ export function RosterPeriodRoute() {
           periodStart: domainPeriod.periodStart,
           periodEnd: domainPeriod.periodEnd,
           prevPeriodStart: prevPeriodRoster?.periodStart || undefined,
-          prevAutoCarryForward: prevDeservedGoffByStaff.get(staff.id) ?? 0,
+          prevAutoCarryForward: 0,
+          priorPeriodActivities: priorGoffActivitiesByStaff.get(staff.id) ?? [],
+          rolloverStartDate: GOFF_ROLLOVER_START_DATE,
           displacementEarns: displacementByStaff.get(staff.id) ?? 0,
         }),
       );
@@ -673,7 +752,7 @@ export function RosterPeriodRoute() {
     domainPeriod.periodStart,
     domainPeriod.periodEnd,
     prevPeriodRoster?.periodStart,
-    prevDeservedGoffByStaff,
+    priorGoffActivitiesByStaff,
     accruedGoffCandidates,
   ]);
 
@@ -692,6 +771,7 @@ export function RosterPeriodRoute() {
       holidays: publicHolidays as PublicHolidayEntry[],
       configuration: ruleConfig,
       ledger: effectiveGoffLedger,
+      displacedOffAccruals: accruedGoffCandidates,
     });
   }, [
     domainPeriod,
@@ -701,15 +781,28 @@ export function RosterPeriodRoute() {
     publicHolidays,
     ruleConfig,
     effectiveGoffLedger,
+    accruedGoffCandidates,
   ]);
 
   const goffByStaff = useMemo(() => {
     const map = new Map<number, MemberGoffSummary>();
     const projMap = new Map((rulesOutput?.goffProjections ?? []).map((p) => [p.staffId, p]));
+    const displacementDetailsByStaff = new Map<number, GoffDetailItem[]>();
+    for (const c of accruedGoffCandidates) {
+      const list = displacementDetailsByStaff.get(c.staffId) ?? [];
+      list.push({
+        kind: 'earned',
+        amount: 1,
+        dateLabel: formatDateDmy(c.dutyDate),
+        reason: `Displaced ${c.originalShiftCode} → ${c.newShiftCode}`,
+      });
+      displacementDetailsByStaff.set(c.staffId, list);
+    }
+
     for (const staff of evaluatedStaffList) {
       const breakdown = goffBreakdownsByStaff.get(staff.id);
-      const baseline = breakdown?.baseline ?? prevDeservedGoffByStaff.get(staff.id) ?? 0;
-      const autoBaseline = breakdown?.autoBaseline ?? prevDeservedGoffByStaff.get(staff.id) ?? 0;
+      const baseline = breakdown?.baseline ?? 0;
+      const autoBaseline = breakdown?.autoBaseline ?? 0;
       const proj = projMap.get(staff.id);
       const earnedThisMonth =
         (proj?.pendingEarns ?? 0) +
@@ -723,6 +816,13 @@ export function RosterPeriodRoute() {
         earnedThisMonth,
         usedThisMonth,
         balance: proj ? proj.projectedBalance : baseline + earnedThisMonth - usedThisMonth,
+        earnedDetails: [
+          ...(proj?.pendingEarnDetails ?? []),
+          ...(displacementDetailsByStaff.get(staff.id) ?? []),
+          ...(breakdown?.ledgerEarnedDetails ?? []),
+        ],
+        usedDetails: [...(proj?.draftUseDetails ?? []), ...(breakdown?.ledgerUsedDetails ?? [])],
+        carryForwardDetails: breakdown?.carryForwardDetails ?? [],
       });
     }
     return map;
@@ -730,7 +830,7 @@ export function RosterPeriodRoute() {
     evaluatedStaffList,
     goffBreakdownsByStaff,
     rulesOutput?.goffProjections,
-    prevDeservedGoffByStaff,
+    accruedGoffCandidates,
   ]);
 
   const handleSaveError = useCallback(
@@ -844,44 +944,133 @@ export function RosterPeriodRoute() {
   const isGridInteractive =
     !isLegacyReadOnly && isOwner && !isClosed && (isPlanning || viewMode === 'current');
 
-  const recordPaintAction = (entry: PaintHistoryEntry) => {
-    setPaintUndoStack((prev) => [...prev, entry]);
-    setPaintRedoStack([]);
-  };
-
-  const handleUndoPaint = () => {
-    const last = paintUndoStack[paintUndoStack.length - 1];
-    if (!last) return;
-    setPaintUndoStack((prev) => prev.slice(0, -1));
-    setPaintRedoStack((prev) => [...prev, last]);
-    if (last.prevCode) {
-      upsertMutation.mutate({
-        staffId: last.staffId,
-        dutyDate: last.dutyDate,
-        shiftCode: last.prevCode,
-      });
-    } else {
-      deleteMutation.mutate({ staffId: last.staffId, dutyDate: last.dutyDate });
+  const handleRefreshRoster = useCallback(async () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    try {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.rosters.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.rules.all }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.requests.all }),
+        queryClient.invalidateQueries({ queryKey: ['roster_periods'] }),
+        queryClient.invalidateQueries({ queryKey: ['public-holidays'] }),
+      ]);
+      showToast(
+        Object.keys(pendingFastEdits).length > 0
+          ? 'Roster refreshed (unsaved Fast Edits preserved) ✓'
+          : 'Roster data refreshed ✓',
+      );
+    } finally {
+      setIsRefreshing(false);
     }
-    showToast('Undid shift change');
-  };
+  }, [isRefreshing, queryClient, pendingFastEdits, showToast]);
 
-  const handleRedoPaint = () => {
-    const last = paintRedoStack[paintRedoStack.length - 1];
+  const pushUndoStep = useCallback((step: EditHistoryStep) => {
+    setEditUndoStack((prev) => [...prev.slice(-(MAX_EDIT_HISTORY - 1)), step]);
+    setEditRedoStack([]);
+  }, []);
+
+  const recordPersistedStep = useCallback(
+    (entry: { staffId: number; dutyDate: string; prevCode?: string; nextCode?: string }) => {
+      pushUndoStep({ kind: 'persisted', changes: [entry] });
+    },
+    [pushUndoStep],
+  );
+
+  const handleUndoStep = useCallback(() => {
+    const last = editUndoStack[editUndoStack.length - 1];
     if (!last) return;
-    setPaintRedoStack((prev) => prev.slice(0, -1));
-    setPaintUndoStack((prev) => [...prev, last]);
-    if (last.nextCode) {
-      upsertMutation.mutate({
-        staffId: last.staffId,
-        dutyDate: last.dutyDate,
-        shiftCode: last.nextCode,
+    setEditUndoStack((prev) => prev.slice(0, -1));
+    setEditRedoStack((prev) => [...prev.slice(-(MAX_EDIT_HISTORY - 1)), last]);
+
+    if (last.kind === 'staged') {
+      setPendingFastEdits((prev) => {
+        const next = { ...prev };
+        for (const c of last.changes) {
+          const key = `${c.staffId}:${c.dutyDate}`;
+          if (c.prevPendingHadKey) {
+            next[key] = c.prevPendingValue ?? '';
+          } else {
+            Reflect.deleteProperty(next, key);
+          }
+        }
+        return next;
       });
-    } else {
-      deleteMutation.mutate({ staffId: last.staffId, dutyDate: last.dutyDate });
+    } else if (last.changes.length === 1) {
+      const c = last.changes[0];
+      if (c) {
+        if (c.prevCode) {
+          upsertMutation.mutate({
+            staffId: c.staffId,
+            dutyDate: c.dutyDate,
+            shiftCode: c.prevCode,
+          });
+        } else {
+          deleteMutation.mutate({ staffId: c.staffId, dutyDate: c.dutyDate });
+        }
+      }
+    } else if (last.changes.length > 1) {
+      const upserts: Array<{ staffId: number; dutyDate: string; shiftCode: string }> = [];
+      const deletes: Array<{ staffId: number; dutyDate: string }> = [];
+      for (const c of last.changes) {
+        if (c.prevCode) {
+          upserts.push({ staffId: c.staffId, dutyDate: c.dutyDate, shiftCode: c.prevCode });
+        } else {
+          deletes.push({ staffId: c.staffId, dutyDate: c.dutyDate });
+        }
+      }
+      batchSaveDraftMutation.mutate({ upserts, deletes });
     }
-    showToast('Redid shift change');
-  };
+
+    showToast(
+      last.changes.length === 1 ? 'Undid 1 edit step' : `Undid ${last.changes.length} cells`,
+    );
+  }, [editUndoStack, upsertMutation, deleteMutation, batchSaveDraftMutation, showToast]);
+
+  const handleRedoStep = useCallback(() => {
+    const last = editRedoStack[editRedoStack.length - 1];
+    if (!last) return;
+    setEditRedoStack((prev) => prev.slice(0, -1));
+    setEditUndoStack((prev) => [...prev.slice(-(MAX_EDIT_HISTORY - 1)), last]);
+
+    if (last.kind === 'staged') {
+      setPendingFastEdits((prev) => {
+        const next = { ...prev };
+        for (const c of last.changes) {
+          next[`${c.staffId}:${c.dutyDate}`] = c.nextPendingValue ?? '';
+        }
+        return next;
+      });
+    } else if (last.changes.length === 1) {
+      const c = last.changes[0];
+      if (c) {
+        if (c.nextCode) {
+          upsertMutation.mutate({
+            staffId: c.staffId,
+            dutyDate: c.dutyDate,
+            shiftCode: c.nextCode,
+          });
+        } else {
+          deleteMutation.mutate({ staffId: c.staffId, dutyDate: c.dutyDate });
+        }
+      }
+    } else if (last.changes.length > 1) {
+      const upserts: Array<{ staffId: number; dutyDate: string; shiftCode: string }> = [];
+      const deletes: Array<{ staffId: number; dutyDate: string }> = [];
+      for (const c of last.changes) {
+        if (c.nextCode) {
+          upserts.push({ staffId: c.staffId, dutyDate: c.dutyDate, shiftCode: c.nextCode });
+        } else {
+          deletes.push({ staffId: c.staffId, dutyDate: c.dutyDate });
+        }
+      }
+      batchSaveDraftMutation.mutate({ upserts, deletes });
+    }
+
+    showToast(
+      last.changes.length === 1 ? 'Redid 1 edit step' : `Redid ${last.changes.length} cells`,
+    );
+  }, [editRedoStack, upsertMutation, deleteMutation, batchSaveDraftMutation, showToast]);
 
   const fastSelectedRangeKeys = useMemo(() => {
     const keys = new Set<string>();
@@ -905,15 +1094,50 @@ export function RosterPeriodRoute() {
 
   const dirtyCellKeys = useMemo(() => new Set(Object.keys(pendingFastEdits)), [pendingFastEdits]);
 
-  const stageFastEditForKeys = useCallback((keys: Iterable<string>, shiftCode: string) => {
-    setPendingFastEdits((prev) => {
-      const next = { ...prev };
-      for (const k of keys) {
-        next[k] = shiftCode;
+  const stageFastEditForKeys = useCallback(
+    (keys: Iterable<string>, shiftCode: string) => {
+      const currentCodeMap = new Map<string, string>();
+      for (const a of tableAssignments) {
+        currentCodeMap.set(`${a.staffId}:${a.dutyDate}`, a.shiftCode);
       }
-      return next;
-    });
-  }, []);
+
+      const changes: CellHistoryDelta[] = [];
+      for (const k of keys) {
+        const sepIdx = k.indexOf(':');
+        if (sepIdx <= 0) continue;
+        const staffId = Number(k.slice(0, sepIdx));
+        const dutyDate = k.slice(sepIdx + 1);
+        if (!Number.isFinite(staffId) || !dutyDate) continue;
+
+        const prevCode = currentCodeMap.get(k);
+        const nextCode = shiftCode || undefined;
+        if ((prevCode ?? '') === (nextCode ?? '')) continue;
+
+        const prevPendingHadKey = Object.prototype.hasOwnProperty.call(pendingFastEdits, k);
+        changes.push({
+          staffId,
+          dutyDate,
+          prevCode,
+          nextCode,
+          prevPendingHadKey,
+          prevPendingValue: prevPendingHadKey ? pendingFastEdits[k] : undefined,
+          nextPendingValue: shiftCode,
+        });
+      }
+
+      if (changes.length === 0) return;
+
+      setPendingFastEdits((prev) => {
+        const next = { ...prev };
+        for (const c of changes) {
+          next[`${c.staffId}:${c.dutyDate}`] = c.nextPendingValue ?? '';
+        }
+        return next;
+      });
+      pushUndoStep({ kind: 'staged', changes });
+    },
+    [tableAssignments, pendingFastEdits, pushUndoStep],
+  );
 
   const handleSaveFastEdits = useCallback(() => {
     const entries = Object.entries(pendingFastEdits);
@@ -935,11 +1159,64 @@ export function RosterPeriodRoute() {
       {
         onSuccess: () => {
           setPendingFastEdits({});
+          setEditUndoStack((prev) =>
+            prev.map((step) => (step.kind === 'staged' ? { ...step, kind: 'persisted' } : step)),
+          );
+          setEditRedoStack([]);
           showToast(`Saved ${entries.length} roster change${entries.length === 1 ? '' : 's'}`);
         },
       },
     );
   }, [pendingFastEdits, periodId, yyyy, mm, batchSaveDraftMutation, showToast]);
+
+  useEffect(() => {
+    if (
+      !isTableEditEnabled ||
+      viewFormat !== 'table' ||
+      isFastPaletteModalOpen ||
+      selectedCell ||
+      isAmendModalOpen ||
+      isCloseModalOpen ||
+      isPdfExportModalOpen
+    ) {
+      return;
+    }
+
+    const onUndoRedoKeyDown = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const lower = e.key.toLowerCase();
+      if (lower === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        handleUndoStep();
+      } else if (lower === 'y' || (lower === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        handleRedoStep();
+      }
+    };
+
+    window.addEventListener('keydown', onUndoRedoKeyDown);
+    return () => window.removeEventListener('keydown', onUndoRedoKeyDown);
+  }, [
+    isTableEditEnabled,
+    viewFormat,
+    isFastPaletteModalOpen,
+    selectedCell,
+    isAmendModalOpen,
+    isCloseModalOpen,
+    isPdfExportModalOpen,
+    handleUndoStep,
+    handleRedoStep,
+  ]);
 
   useEffect(() => {
     if (
@@ -1124,7 +1401,7 @@ export function RosterPeriodRoute() {
         return;
       }
 
-      recordPaintAction({
+      recordPersistedStep({
         staffId: staff.id,
         dutyDate: date,
         prevCode: currentCode,
@@ -1164,7 +1441,7 @@ export function RosterPeriodRoute() {
         return;
       }
 
-      recordPaintAction({
+      recordPersistedStep({
         staffId: staff.id,
         dutyDate: date,
         prevCode: currentCode,
@@ -1215,7 +1492,7 @@ export function RosterPeriodRoute() {
     }
 
     if (quickPaintCode !== null) {
-      recordPaintAction({
+      recordPersistedStep({
         staffId: staff.id,
         dutyDate: date,
         prevCode: currentCode,
@@ -1306,8 +1583,21 @@ export function RosterPeriodRoute() {
           </div>
         ) : null}
 
-        {/* Right Toolbar Actions (Prototype: Export PDF + Close/Reopen when applicable) */}
+        {/* Right Toolbar Actions (Prototype: Refresh + Export PDF + Close/Reopen when applicable) */}
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={isRefreshing}
+            onClick={() => void handleRefreshRoster()}
+            aria-label="Refresh roster data"
+            title="Fetch latest roster, shifts, and rules data"
+            className="inline-flex items-center gap-1.5 rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-xs font-extrabold text-[#18181B] shadow-2xs hover:bg-[#FAF8F5] disabled:opacity-60 transition cursor-pointer"
+          >
+            <RefreshCw
+              className={`h-3.5 w-3.5 text-[#0F766E] ${isRefreshing ? 'animate-spin' : ''}`}
+            />
+            <span>{isRefreshing ? 'Updating...' : 'Refresh'}</span>
+          </button>
           {isOwner && !isLegacyReadOnly && isEnforced ? (
             <button
               type="button"
@@ -1417,8 +1707,8 @@ export function RosterPeriodRoute() {
         <>
           {/* Sticky Month Picker + View Switcher Bar */}
           <div className="sticky top-[55px] lg:top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FAF8F5]/95 backdrop-blur-xs space-y-2">
-            {/* Centered Month Navigator Bar (Clickable Wheel Picker) */}
-            <div className="flex items-center justify-center gap-5 rounded-[16px] border border-[#E7E5E4] bg-white px-4 py-1.5 shadow-2xs">
+            {/* Centered Month Navigator Bar (Clickable Wheel Picker) + Quick Refresh */}
+            <div className="relative flex items-center justify-center gap-5 rounded-[16px] border border-[#E7E5E4] bg-white px-4 py-1.5 shadow-2xs">
               <button
                 type="button"
                 onClick={handlePrevMonth}
@@ -1454,6 +1744,18 @@ export function RosterPeriodRoute() {
                 className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.92] disabled:opacity-35 disabled:cursor-not-allowed"
               >
                 <ChevronRight className="h-4 w-4" />
+              </button>
+
+              <button
+                type="button"
+                disabled={isRefreshing}
+                onClick={() => void handleRefreshRoster()}
+                aria-label="Update roster"
+                title="Refresh latest roster data"
+                className="lg:hidden absolute right-2.5 inline-flex items-center gap-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-1 text-[10.5px] font-extrabold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
+              >
+                <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`} />
+                <span>Update</span>
               </button>
             </div>
 
@@ -1725,11 +2027,13 @@ export function RosterPeriodRoute() {
                         disabled={batchSaveDraftMutation.isPending}
                         onClick={() => {
                           setPendingFastEdits({});
+                          setEditUndoStack((prev) => prev.filter((s) => s.kind !== 'staged'));
+                          setEditRedoStack((prev) => prev.filter((s) => s.kind !== 'staged'));
                           showToast('Discarded unsaved edits');
                         }}
                         className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-1 text-[10px] font-bold text-[#57534E] hover:bg-stone-100 cursor-pointer"
                       >
-                        Discard
+                        Discard All
                       </button>
                     </div>
                   ) : (
@@ -1746,19 +2050,23 @@ export function RosterPeriodRoute() {
                     <div className="flex items-center gap-1.5">
                       <button
                         type="button"
-                        disabled={paintUndoStack.length === 0}
-                        onClick={handleUndoPaint}
-                        className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#57534E] disabled:opacity-40 cursor-pointer"
+                        aria-label="Undo last edit"
+                        title="Undo last step (Ctrl+Z)"
+                        disabled={editUndoStack.length === 0}
+                        onClick={handleUndoStep}
+                        className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-[#18181B] hover:bg-stone-100 disabled:opacity-40 cursor-pointer"
                       >
-                        ↩ {paintUndoStack.length}
+                        ↩ Undo{editUndoStack.length > 0 ? ` (${editUndoStack.length})` : ''}
                       </button>
                       <button
                         type="button"
-                        disabled={paintRedoStack.length === 0}
-                        onClick={handleRedoPaint}
-                        className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-bold text-[#57534E] disabled:opacity-40 cursor-pointer"
+                        aria-label="Redo edit"
+                        title="Redo step (Ctrl+Y)"
+                        disabled={editRedoStack.length === 0}
+                        onClick={handleRedoStep}
+                        className="rounded-full border border-[#E7E5E4] bg-white px-2.5 py-0.5 text-[10px] font-extrabold text-[#18181B] hover:bg-stone-100 disabled:opacity-40 cursor-pointer"
                       >
-                        ↪ {paintRedoStack.length}
+                        ↪ Redo{editRedoStack.length > 0 ? ` (${editRedoStack.length})` : ''}
                       </button>
                     </div>
                   </div>
@@ -1885,7 +2193,11 @@ export function RosterPeriodRoute() {
                 assignments={tableAssignments}
                 requests={enrichedDisplay.requests}
                 goffByStaff={goffByStaff}
-                previousMonthLabel={previousMonthLabel}
+                previousMonthLabel={
+                  domainPeriod.periodStart > GOFF_ROLLOVER_START_DATE
+                    ? previousMonthLabel
+                    : undefined
+                }
                 syncedThresholds={syncedTallyThresholds}
                 staffingThresholds={ruleConfig.staffingThresholds}
                 holidays={publicHolidays as PublicHolidayEntry[]}
@@ -1919,12 +2231,23 @@ export function RosterPeriodRoute() {
                       }
                     : undefined
                 }
-                isSavingGoffBaseline={upsertGoffBaselineMutation.isPending}
+                isSavingGoffBaseline={
+                  upsertGoffBaselineMutation.isPending || deleteGoffBaselineMutation.isPending
+                }
                 onSaveGoffBaseline={(staffId, amount) => {
                   upsertGoffBaselineMutation.mutate(
                     { staffId, amount },
                     {
                       onSuccess: () => showToast('GOFF baseline updated ✓'),
+                      onError: (err) => handleSaveError(err),
+                    },
+                  );
+                }}
+                onResetGoffBaseline={(staffId) => {
+                  deleteGoffBaselineMutation.mutate(
+                    { staffId },
+                    {
+                      onSuccess: () => showToast('GOFF baseline reset to auto carry-forward ✓'),
                       onError: (err) => handleSaveError(err),
                     },
                   );
@@ -2208,7 +2531,7 @@ export function RosterPeriodRoute() {
           shiftDefinitions={shiftDefinitions}
           onClose={() => setSelectedCell(null)}
           onSelectShift={(code, note) => {
-            recordPaintAction({
+            recordPersistedStep({
               staffId: selectedCell.staff.id,
               dutyDate: selectedCell.date,
               prevCode: selectedCell.currentCode,
@@ -2222,7 +2545,7 @@ export function RosterPeriodRoute() {
             });
           }}
           onClearShift={() => {
-            recordPaintAction({
+            recordPersistedStep({
               staffId: selectedCell.staff.id,
               dutyDate: selectedCell.date,
               prevCode: selectedCell.currentCode,

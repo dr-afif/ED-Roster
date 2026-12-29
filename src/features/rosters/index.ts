@@ -25,6 +25,7 @@ export {
   type GoffDisplacementCandidate,
 } from './domain/goff';
 export { RosterPeriodRoute } from './routes/RosterPeriodRoute';
+export { RosterSandboxRoute } from './routes/RosterSandboxRoute';
 export { PublishModal } from './components/PublishModal';
 export { AmendRosterModal } from './components/AmendRosterModal';
 export { AmendmentHistoryList } from './components/AmendmentHistoryList';

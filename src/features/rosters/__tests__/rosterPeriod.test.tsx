@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RosterPeriodRoute } from '../routes/RosterPeriodRoute';
@@ -24,9 +24,14 @@ vi.mock('../data/rosterQueries', () => ({
     data: { periodStart: '', periodEnd: '', periodId: null, assignments: [] },
     isLoading: false,
   }),
+  usePriorPeriodsHistoryQuery: () => ({
+    data: [],
+    isLoading: false,
+  }),
   useGoffLedgerQuery: () => ({ data: [], isLoading: false }),
   useUpdateRosterPeriodMemoMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useUpsertGoffOpeningBalanceMutation: () => ({ mutate: vi.fn(), isPending: false }),
+  useDeleteGoffOpeningBalanceMutation: () => ({ mutate: vi.fn(), isPending: false }),
   useRosterPeriodQuery: () => ({
     data: {
       id: 1,
@@ -527,5 +532,46 @@ describe('RosterPeriodRoute (Draft Workspace & Rules Engine UI)', () => {
     } finally {
       extraDraftAssignments = [];
     }
+  });
+
+  it('renders Refresh button and triggers query invalidation without errors', async () => {
+    renderRosterWorkspace('owner');
+    const refreshBtn = screen.getByRole('button', { name: /Refresh roster data/i });
+    expect(refreshBtn).toBeInTheDocument();
+    fireEvent.click(refreshBtn);
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Refresh roster data/i })).toBeEnabled();
+    });
+  });
+
+  it('supports step-by-step Undo and Redo across Fast Edit steps without discarding earlier edits', () => {
+    renderRosterWorkspace('owner');
+
+    fireEvent.click(screen.getByRole('button', { name: /Edit Roster/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Fast Edit/i }));
+
+    // Step 1: assign AM to 1:2027-01-01
+    const cell1 = document.querySelector('td[data-cell-key="1:2027-01-01"]') as HTMLElement;
+    fireEvent.click(cell1);
+    fireEvent.keyDown(window, { key: 'a' });
+    expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).toHaveTextContent('AM');
+
+    // Step 2: move right and assign PM to 1:2027-01-02
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(document.querySelector('td[data-cell-key="1:2027-01-02"]')).toHaveTextContent('PM');
+
+    // First Undo reverts ONLY Step 2 (1:2027-01-02), preserving Step 1 (1:2027-01-01 AM)
+    fireEvent.click(screen.getByRole('button', { name: /Undo last edit/i }));
+    expect(document.querySelector('td[data-cell-key="1:2027-01-02"]')).not.toHaveTextContent('PM');
+    expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).toHaveTextContent('AM');
+
+    // Second Undo reverts Step 1 (1:2027-01-01)
+    fireEvent.click(screen.getByRole('button', { name: /Undo last edit/i }));
+    expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).not.toHaveTextContent('AM');
+
+    // Redo restores Step 1 (1:2027-01-01 AM)
+    fireEvent.click(screen.getByRole('button', { name: /Redo edit/i }));
+    expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).toHaveTextContent('AM');
   });
 });

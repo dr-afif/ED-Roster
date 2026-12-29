@@ -936,6 +936,22 @@ describe('Pure Roster Rules Engine', () => {
     expect(proj?.pendingEarns).toBe(1);
     expect(proj?.draftUses).toBe(1);
     expect(proj?.projectedBalance).toBe(0);
+    expect(proj?.pendingEarnDetails).toEqual([
+      {
+        kind: 'earned',
+        amount: 1,
+        dateLabel: '04-01-2027 – 10-01-2027',
+        reason: 'Missing weekly OFF (repaid by GOFF)',
+      },
+    ]);
+    expect(proj?.draftUseDetails).toEqual([
+      {
+        kind: 'used',
+        amount: 1,
+        dateLabel: '15-01-2027',
+        reason: 'GOFF shift',
+      },
+    ]);
     expect(output.issues.filter((i) => i.code === 'goff_unavailable')).toHaveLength(0);
   });
 
@@ -1043,5 +1059,92 @@ describe('Pure Roster Rules Engine', () => {
     expect(crossIssues).toHaveLength(1);
     expect(crossIssues[0]?.message).toContain('7 consecutive shifts from 29-12-2026 to 04-01-2027');
     expect(crossIssues[0]?.date).toBe('2027-01-01');
+  });
+
+  it('does not double-count a displaced planned OFF as both displacement GOFF and missing weekly OFF', () => {
+    // Week 21-12-2026..27-12-2026: no night shift (requires 2 OFFs), has 1 OFF on 27-12-2026,
+    // and 26-12-2026 was originally OFF (S) before being amended to PM (X), plus GOFF on 28-12-2026.
+    const assignments: Assignment[] = [
+      { staffId: 101, dutyDate: '2026-12-21', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2026-12-22', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2026-12-23', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2026-12-24', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2026-12-25', shiftCode: 'AM' },
+      { staffId: 101, dutyDate: '2026-12-26', shiftCode: 'PM (X)' },
+      { staffId: 101, dutyDate: '2026-12-27', shiftCode: 'OFF' },
+      { staffId: 101, dutyDate: '2026-12-28', shiftCode: 'GOFF' },
+    ];
+
+    const out = evaluateRosterRules({
+      period: {
+        id: 10,
+        periodStart: '2026-12-21',
+        periodEnd: '2026-12-28',
+        status: 'amended',
+        revision: 1,
+      },
+      people: [DR_AFIF],
+      assignments,
+      ledger: [
+        {
+          staffId: 101,
+          openingBalance: 0,
+          earned: 1,
+          used: 0,
+          activeReservations: 0,
+        },
+      ],
+      displacedOffAccruals: [
+        {
+          staffId: 101,
+          dutyDate: '2026-12-26',
+          originalShiftCode: 'OFF (S)',
+        },
+      ],
+      configuration: DEFAULT_CONFIG,
+    });
+
+    const proj = out.goffProjections.find((p) => p.staffId === 101);
+    expect(proj?.pendingEarns).toBe(0);
+    expect(proj?.pendingEarnDetails).toEqual([]);
+    expect(proj?.draftUses).toBe(1);
+    expect(proj?.projectedBalance).toBe(0);
+    expect(out.issues.filter((i) => i.code === 'missing_weekly_off')).toHaveLength(0);
+
+    // If the week was short 2 OFFs (0 actual OFFs) and only 1 OFF was displaced, still owes 1 missing OFF
+    const twoShortAssignments = assignments.map((a) =>
+      a.dutyDate === '2026-12-27' ? { ...a, shiftCode: 'AM' } : a,
+    );
+    const twoShortOut = evaluateRosterRules({
+      period: {
+        id: 10,
+        periodStart: '2026-12-21',
+        periodEnd: '2026-12-28',
+        status: 'amended',
+        revision: 1,
+      },
+      people: [DR_AFIF],
+      assignments: twoShortAssignments,
+      ledger: [
+        {
+          staffId: 101,
+          openingBalance: 0,
+          earned: 1,
+          used: 0,
+          activeReservations: 0,
+        },
+      ],
+      displacedOffAccruals: [
+        {
+          staffId: 101,
+          dutyDate: '2026-12-26',
+          originalShiftCode: 'OFF (S)',
+        },
+      ],
+      configuration: DEFAULT_CONFIG,
+    });
+
+    const twoShortProj = twoShortOut.goffProjections.find((p) => p.staffId === 101);
+    expect(twoShortProj?.pendingEarns).toBe(1);
   });
 });
