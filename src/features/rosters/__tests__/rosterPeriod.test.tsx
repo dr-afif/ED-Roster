@@ -335,6 +335,13 @@ vi.mock('../data/rosterQueries', () => ({
   }),
 }));
 
+vi.mock('../data/snapshotQueries', () => ({
+  useRosterSnapshotsQuery: () => ({ data: [], isLoading: false }),
+  useRosterSnapshotDeliveriesQuery: () => ({ data: [], isLoading: false }),
+  useArchiveRosterSnapshotMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useSendToTelegramMutation: () => ({ mutateAsync: vi.fn(), isPending: false }),
+}));
+
 function renderRosterWorkspace(userRole: 'owner' | 'staff' = 'owner') {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
