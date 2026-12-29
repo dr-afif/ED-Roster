@@ -17,9 +17,16 @@ let extraDraftAssignments: Array<{
   shift_code: string;
   row_revision: number;
 }> = [];
+let extraShiftRequests: Array<{
+  id: number;
+  period_id: number;
+  staff_id: number;
+  date: string;
+  request: string;
+}> = [];
 
 vi.mock('../data/rosterQueries', () => ({
-  usePeriodShiftRequestsQuery: () => ({ data: [], isLoading: false }),
+  usePeriodShiftRequestsQuery: () => ({ data: extraShiftRequests, isLoading: false }),
   usePreviousPeriodRosterQuery: () => ({
     data: { periodStart: '', periodEnd: '', periodId: null, assignments: [] },
     isLoading: false,
@@ -611,5 +618,81 @@ describe('RosterPeriodRoute (Draft Workspace & Rules Engine UI)', () => {
     expect(document.querySelector('td[data-cell-key="1:2027-01-03"]')).not.toHaveTextContent('ON1');
     expect(document.querySelector('td[data-cell-key="1:2027-01-01"]')).toHaveTextContent('EX');
     expect(document.querySelector('td[data-cell-key="1:2027-01-02"]')).toHaveTextContent('EX');
+  });
+
+  it('honors an unconfirmed pending MO request immediately when assigning the same shift code', () => {
+    mockBatchSaveDraftMutate.mockClear();
+    mockUpsertMutate.mockClear();
+    extraShiftRequests = [
+      { id: 9001, period_id: 1, staff_id: 1, date: '2027-01-01', request: 'OFF' },
+      { id: 9002, period_id: 1, staff_id: 2, date: '2027-01-02', request: 'OFF' },
+    ];
+
+    try {
+      renderRosterWorkspace('owner');
+
+      // Initially, pending MO requests render as unconfirmed (auto-applied preview, not honored)
+      const cell1 = document.querySelector('td[data-cell-key="1:2027-01-01"]') as HTMLElement;
+      expect(cell1).toHaveTextContent('OFF');
+      expect(cell1.querySelector('div[title]')?.getAttribute('title')).toContain(
+        'Requested OFF (Auto-applied)',
+      );
+      expect(cell1.querySelector('span[class*="bg-[#16A34A]"]')).toBeNull();
+
+      // Normal mode ShiftPickerModal: saving the same requested shift (OFF) persists it instead of skipping
+      fireEvent.click(screen.getByRole('button', { name: /Edit Roster/i }));
+      const cell2 = document.querySelector('td[data-cell-key="2:2027-01-02"]') as HTMLElement;
+      fireEvent.click(cell2);
+      const dialog = screen.getByRole('dialog');
+      fireEvent.click(within(dialog).getByRole('button', { name: /^OFF/i }));
+      fireEvent.click(within(dialog).getByRole('button', { name: /Save Shift/i }));
+
+      expect(mockUpsertMutate).toHaveBeenCalledWith(
+        expect.objectContaining({
+          staffId: 2,
+          dutyDate: '2027-01-02',
+          shiftCode: 'OFF',
+        }),
+      );
+      mockUpsertMutate.mockClear();
+
+      // Fast Edit: pressing 'o' (OFF) on an unconfirmed OFF request turns it honored (solid) and queues 1 unsaved change
+      fireEvent.click(screen.getByRole('button', { name: /Fast Edit/i }));
+      fireEvent.click(cell1);
+      fireEvent.keyDown(window, { key: 'o' });
+
+      expect(cell1.querySelector('div[title]')?.getAttribute('title')).toContain(
+        'Request Honored: OFF',
+      );
+      expect(cell1.querySelector('span[class*="bg-[#16A34A]"]')).not.toBeNull();
+      expect(screen.getByText(/1 unsaved change/i)).toBeDefined();
+
+      // Undo reverts back to unconfirmed request preview
+      fireEvent.click(screen.getByRole('button', { name: /Undo last edit/i }));
+      expect(cell1.querySelector('div[title]')?.getAttribute('title')).toContain(
+        'Requested OFF (Auto-applied)',
+      );
+      expect(cell1.querySelector('span[class*="bg-[#16A34A]"]')).toBeNull();
+      expect(cell1).toHaveTextContent('OFF');
+
+      // Re-assigning OFF turns it honored again and Save Changes persists it
+      fireEvent.click(cell1);
+      fireEvent.keyDown(window, { key: 'o' });
+      expect(cell1.querySelector('div[title]')?.getAttribute('title')).toContain(
+        'Request Honored: OFF',
+      );
+      expect(cell1.querySelector('span[class*="bg-[#16A34A]"]')).not.toBeNull();
+
+      fireEvent.click(screen.getByRole('button', { name: /Save Changes/i }));
+      expect(mockBatchSaveDraftMutate).toHaveBeenCalledWith(
+        {
+          upserts: [{ staffId: 1, dutyDate: '2027-01-01', shiftCode: 'OFF' }],
+          deletes: [],
+        },
+        expect.any(Object),
+      );
+    } finally {
+      extraShiftRequests = [];
+    }
   });
 });

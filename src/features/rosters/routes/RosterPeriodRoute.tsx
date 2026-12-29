@@ -1139,6 +1139,7 @@ export function RosterPeriodRoute() {
 
       const postEditMap = new Map(currentCodeMap);
       const touchedCells: Array<{ staffId: number; dutyDate: string }> = [];
+      const directKeys = new Set<string>();
       const pendingTargets = new Map<
         string,
         { staffId: number; dutyDate: string; nextVal: string }
@@ -1151,6 +1152,7 @@ export function RosterPeriodRoute() {
         const dutyDate = k.slice(sepIdx + 1);
         if (!Number.isFinite(staffId) || !dutyDate) continue;
 
+        directKeys.add(k);
         touchedCells.push({ staffId, dutyDate });
         if (shiftCode) {
           postEditMap.set(k, shiftCode);
@@ -1185,13 +1187,19 @@ export function RosterPeriodRoute() {
       for (const [k, target] of pendingTargets.entries()) {
         const prevCode = currentCodeMap.get(k);
         const nextCode = target.nextVal || undefined;
-        if ((prevCode ?? '') === (nextCode ?? '')) continue;
-
         const prevPendingHadKey = Object.prototype.hasOwnProperty.call(pendingFastEdits, k);
+        const isConfirmingAutoRequest =
+          isPlanning &&
+          directKeys.has(k) &&
+          Boolean(nextCode) &&
+          !explicitDraftAssignmentKeys.has(k) &&
+          !prevPendingHadKey;
+        if ((prevCode ?? '') === (nextCode ?? '') && !isConfirmingAutoRequest) continue;
+
         changes.push({
           staffId: target.staffId,
           dutyDate: target.dutyDate,
-          prevCode,
+          prevCode: explicitDraftAssignmentKeys.has(k) ? prevCode : undefined,
           nextCode,
           prevPendingHadKey,
           prevPendingValue: prevPendingHadKey ? pendingFastEdits[k] : undefined,
@@ -1211,6 +1219,8 @@ export function RosterPeriodRoute() {
       pushUndoStep({ kind: 'staged', changes });
     },
     [
+      isPlanning,
+      explicitDraftAssignmentKeys,
       tableAssignments,
       pendingFastEdits,
       pushUndoStep,
@@ -1239,6 +1249,7 @@ export function RosterPeriodRoute() {
       }
 
       const postEditMap = new Map(currentCodeMap);
+      const directKeys = new Set<string>();
       const targetByKey = new Map<
         string,
         { staffId: number; dutyDate: string; nextCode: string; cellNote?: string }
@@ -1246,6 +1257,7 @@ export function RosterPeriodRoute() {
 
       for (const c of directChanges) {
         const k = `${c.staffId}:${c.dutyDate}`;
+        directKeys.add(k);
         if (c.nextCode) {
           postEditMap.set(k, c.nextCode);
         } else {
@@ -1295,11 +1307,18 @@ export function RosterPeriodRoute() {
         const prevCode = currentCodeMap.get(k);
         const nextCode = target.nextCode || undefined;
         const hasNoteUpdate = target.cellNote !== undefined;
-        if ((prevCode ?? '') === (nextCode ?? '') && !hasNoteUpdate) continue;
+        const isConfirmingAutoRequest =
+          isPlanning &&
+          directKeys.has(k) &&
+          Boolean(nextCode) &&
+          !explicitDraftAssignmentKeys.has(k);
+        if ((prevCode ?? '') === (nextCode ?? '') && !hasNoteUpdate && !isConfirmingAutoRequest) {
+          continue;
+        }
         historyDeltas.push({
           staffId: target.staffId,
           dutyDate: target.dutyDate,
-          prevCode,
+          prevCode: explicitDraftAssignmentKeys.has(k) ? prevCode : undefined,
           nextCode,
         });
         finalTargets.push(target);
@@ -1354,6 +1373,8 @@ export function RosterPeriodRoute() {
       return finalTargets.length;
     },
     [
+      isPlanning,
+      explicitDraftAssignmentKeys,
       tableAssignments,
       domainPeriod.periodStart,
       domainPeriod.periodEnd,
