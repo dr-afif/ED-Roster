@@ -80,6 +80,10 @@ export type AuthBoundaryState = {
   readonly unapprovedEmail: string | null;
   readonly errorMessage: string | null;
   readonly signInWithGoogle: (returnToPath?: string) => Promise<void>;
+  readonly signInWithPassword?: (
+    email: string,
+    password: string,
+  ) => Promise<{ ok: boolean; error?: string }>;
   readonly signOut: () => Promise<void>;
   readonly retryBootstrap: () => Promise<void>;
   readonly testPersona?: TestPersonaMode;
@@ -106,6 +110,7 @@ export const DEFAULT_AUTH_STATE: AuthBoundaryState = Object.freeze({
   unapprovedEmail: null,
   errorMessage: null,
   signInWithGoogle: NOOP_ASYNC,
+  signInWithPassword: async () => ({ ok: false, error: 'Temporary login is unavailable.' }),
   signOut: NOOP_ASYNC,
   retryBootstrap: NOOP_ASYNC,
   testPersona: 'owner',

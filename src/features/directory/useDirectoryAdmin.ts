@@ -365,3 +365,48 @@ export function useUpdateStaffMemberMutation() {
     },
   });
 }
+
+export type IssueTempAccessPayload = {
+  staffId: number;
+  tempEmail?: string;
+};
+
+export type IssueTempAccessResult = {
+  email: string;
+  temporaryPassword: string;
+  staffName: string;
+  staffCode: string;
+};
+
+export function useIssueTempAccessMutation() {
+  const queryClient = useQueryClient();
+
+  return useMutation({
+    mutationFn: async (payload: IssueTempAccessPayload): Promise<IssueTempAccessResult> => {
+      const { data, error } = await supabase.functions.invoke('issue-temp-access', {
+        body: payload,
+      });
+
+      if (error) {
+        let message = error.message;
+        const ctx = (error as { context?: Response }).context;
+        if (ctx && typeof ctx.json === 'function') {
+          try {
+            const errBody = (await ctx.json()) as { error?: string };
+            if (errBody?.error) {
+              message = errBody.error;
+            }
+          } catch {
+            // Keep default error message
+          }
+        }
+        throw new Error(message);
+      }
+
+      return data as IssueTempAccessResult;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['staff_directory'] });
+    },
+  });
+}

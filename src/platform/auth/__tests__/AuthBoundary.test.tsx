@@ -269,4 +269,80 @@ describe('OwnerUxBoundary', () => {
     ).toBeInTheDocument();
     expect(screen.getByText('Secret Admin Panel')).toBeInTheDocument();
   });
+
+  it('supports Temporary Login (email + password) on sign-in screen', async () => {
+    const user = userEvent.setup();
+    const signInWithPassword = vi.fn().mockResolvedValue({ ok: true });
+
+    const state: AuthBoundaryState = {
+      status: 'unauthenticated',
+      user: null,
+      unapprovedReason: null,
+      unapprovedEmail: null,
+      errorMessage: null,
+      signInWithGoogle: vi.fn(),
+      signInWithPassword,
+      signOut: vi.fn(),
+      retryBootstrap: vi.fn(),
+    };
+
+    render(
+      <SupabaseProvider bundle={SYNTHETIC_BUNDLE}>
+        <AuthProvider value={state}>
+          <div>Protected Content</div>
+        </AuthProvider>
+      </SupabaseProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: /Waiting for UPM email\? Sign in with Temporary Login/i,
+      }),
+    );
+
+    await user.type(screen.getByLabelText(/Temporary Email/i), 'mo-99@temp.edroster.local');
+    await user.type(screen.getByLabelText(/Temporary Password/i), 'ED-Ab2x-Cd3y');
+    await user.click(screen.getByRole('button', { name: /^Sign In with Temporary Login$/i }));
+
+    expect(signInWithPassword).toHaveBeenCalledWith('mo-99@temp.edroster.local', 'ED-Ab2x-Cd3y');
+  });
+
+  it('shows inline error when Temporary Login fails', async () => {
+    const user = userEvent.setup();
+    const signInWithPassword = vi.fn().mockResolvedValue({
+      ok: false,
+      error: 'Invalid temporary email or password. Please check with your Roster Administrator.',
+    });
+
+    const state: AuthBoundaryState = {
+      status: 'unauthenticated',
+      user: null,
+      unapprovedReason: null,
+      unapprovedEmail: null,
+      errorMessage: null,
+      signInWithGoogle: vi.fn(),
+      signInWithPassword,
+      signOut: vi.fn(),
+      retryBootstrap: vi.fn(),
+    };
+
+    render(
+      <SupabaseProvider bundle={SYNTHETIC_BUNDLE}>
+        <AuthProvider value={state}>
+          <div>Protected Content</div>
+        </AuthProvider>
+      </SupabaseProvider>,
+    );
+
+    await user.click(
+      screen.getByRole('button', {
+        name: /Waiting for UPM email\? Sign in with Temporary Login/i,
+      }),
+    );
+    await user.type(screen.getByLabelText(/Temporary Email/i), 'mo-99@temp.edroster.local');
+    await user.type(screen.getByLabelText(/Temporary Password/i), 'wrong-pass');
+    await user.click(screen.getByRole('button', { name: /^Sign In with Temporary Login$/i }));
+
+    expect(await screen.findByText(/Invalid temporary email or password/i)).toBeInTheDocument();
+  });
 });

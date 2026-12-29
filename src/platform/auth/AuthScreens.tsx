@@ -1,4 +1,15 @@
-import { AlertCircle, LogIn, LogOut, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useState, type FormEvent } from 'react';
+import {
+  AlertCircle,
+  Eye,
+  EyeOff,
+  KeyRound,
+  LogIn,
+  LogOut,
+  RefreshCw,
+  ShieldAlert,
+  ShieldCheck,
+} from 'lucide-react';
 import { useAuthBoundary } from './authContext';
 import { useSupabaseMetadata } from '@/platform/supabase';
 import { Button, Skeleton, StatusBadge, SurfaceCard } from '@/shared/ui';
@@ -30,8 +41,15 @@ export function AuthLoadingScreen() {
 }
 
 export function SignInScreen() {
-  const { signInWithGoogle, signInAsTestMo } = useAuthBoundary();
+  const { signInWithGoogle, signInWithPassword, signInAsTestMo } = useAuthBoundary();
   const metadata = useSupabaseMetadata();
+
+  const [showTempLogin, setShowTempLogin] = useState(false);
+  const [tempEmail, setTempEmail] = useState('');
+  const [tempPassword, setTempPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [tempBusy, setTempBusy] = useState(false);
+  const [tempError, setTempError] = useState<string | null>(null);
 
   const handleSignIn = async () => {
     await signInWithGoogle();
@@ -40,6 +58,21 @@ export function SignInScreen() {
   const handleTestMoSignIn = async () => {
     if (signInAsTestMo) {
       await signInAsTestMo();
+    }
+  };
+
+  const handleTempLogin = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!signInWithPassword || tempBusy) return;
+    setTempError(null);
+    setTempBusy(true);
+    try {
+      const res = await signInWithPassword(tempEmail, tempPassword);
+      if (!res.ok) {
+        setTempError(res.error ?? 'Invalid temporary email or password.');
+      }
+    } finally {
+      setTempBusy(false);
     }
   };
 
@@ -70,8 +103,9 @@ export function SignInScreen() {
         <div className="space-y-4 rounded-xl border border-border-subtle bg-surface-muted/50 p-4 text-xs leading-relaxed text-text-secondary">
           <p className="font-semibold text-text-primary">Approved Identity Access Only</p>
           <p>
-            Access is strictly gated by the Emergency Department Google OAuth allowlist and Postgres
-            Row Level Security. Unapproved accounts cannot read or mutate any department records.
+            Access is strictly gated by the Emergency Department allowlist and Postgres Row Level
+            Security. Sign in with your UPM Google account, or use an administrator-issued temporary
+            login while waiting for your UPM email.
           </p>
         </div>
 
@@ -85,6 +119,105 @@ export function SignInScreen() {
             <LogIn className="h-4 w-4 shrink-0" strokeWidth={2} aria-hidden="true" />
             <span>Sign in with Google</span>
           </Button>
+
+          <div className="rounded-xl border border-border-subtle bg-surface-muted/30 p-3">
+            <button
+              type="button"
+              onClick={() => {
+                setShowTempLogin((prev) => !prev);
+                setTempError(null);
+              }}
+              aria-expanded={showTempLogin}
+              className="flex w-full items-center justify-between gap-2 text-left text-xs font-semibold text-text-primary hover:text-brand-primary transition-colors"
+            >
+              <span className="inline-flex items-center gap-2">
+                <KeyRound className="h-3.5 w-3.5 shrink-0 text-brand-primary" aria-hidden="true" />
+                <span>Waiting for UPM email? Sign in with Temporary Login</span>
+              </span>
+              <span className="text-[10px] font-bold text-text-muted">
+                {showTempLogin ? 'Hide' : 'Open'}
+              </span>
+            </button>
+
+            {showTempLogin ? (
+              <form
+                onSubmit={handleTempLogin}
+                className="mt-3 space-y-2.5 border-t border-border-subtle pt-3"
+              >
+                <div>
+                  <label
+                    htmlFor="temp-login-email"
+                    className="mb-1 block text-[11px] font-semibold text-text-secondary"
+                  >
+                    Temporary Email
+                  </label>
+                  <input
+                    id="temp-login-email"
+                    type="email"
+                    required
+                    value={tempEmail}
+                    onChange={(e) => setTempEmail(e.target.value)}
+                    placeholder="name@gmail.com or mo-code@temp.edroster.local"
+                    autoComplete="username"
+                    className="w-full rounded-lg border border-border-subtle bg-white px-3 py-2 text-xs text-text-primary focus:border-brand-primary focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label
+                    htmlFor="temp-login-password"
+                    className="mb-1 block text-[11px] font-semibold text-text-secondary"
+                  >
+                    Temporary Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="temp-login-password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      value={tempPassword}
+                      onChange={(e) => setTempPassword(e.target.value)}
+                      placeholder="ED-XXXX-XXXX"
+                      autoComplete="current-password"
+                      className="w-full rounded-lg border border-border-subtle bg-white px-3 py-2 pr-9 font-mono text-xs text-text-primary focus:border-brand-primary focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      className="absolute inset-y-0 right-2 flex items-center text-text-muted hover:text-text-primary"
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                      ) : (
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+                <Button
+                  type="submit"
+                  variant="secondary"
+                  disabled={tempBusy || !tempEmail.trim() || !tempPassword.trim()}
+                  className="w-full justify-center py-2 text-xs font-semibold"
+                >
+                  <span>{tempBusy ? 'Signing In...' : 'Sign In with Temporary Login'}</span>
+                </Button>
+                <p className="text-[10.5px] leading-relaxed text-text-muted">
+                  Use the temporary email and password issued by your Roster Administrator. You will
+                  stay signed in on this browser until your UPM email is ready.
+                </p>
+
+                {tempError ? (
+                  <p
+                    role="alert"
+                    className="rounded-lg border border-danger/30 bg-danger-soft/30 px-2.5 py-2 text-[11px] font-medium text-danger"
+                  >
+                    {tempError}
+                  </p>
+                ) : null}
+              </form>
+            ) : null}
+          </div>
           {!metadata.isProduction && signInAsTestMo ? (
             <div className="space-y-2 border-t border-border-subtle pt-3">
               <Button
@@ -119,9 +252,9 @@ export function UnapprovedScreen() {
       case 'revoked':
         return 'Access permissions for this account have been revoked by the roster administrator.';
       case 'unconfirmed_email':
-        return 'Your Google email address is unconfirmed.';
+        return 'Your email address is unconfirmed.';
       default:
-        return 'This Google account is not on the Emergency Department approved allowlist.';
+        return 'This account is not on the Emergency Department approved allowlist.';
     }
   })();
 

@@ -1,9 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StaffDirectoryAdminRoute } from '../StaffDirectoryAdminRoute';
 import { AuthContext, type AuthBoundaryState } from '@/platform/auth/authContext';
+
+const mockIssueTempAccessMutateAsync = vi.fn().mockResolvedValue({
+  email: 'sarah@example.com',
+  temporaryPassword: 'ED-Xy4z-Ab7k',
+  staffName: 'Dr Sarah Jenkins',
+  staffCode: 'MO-102',
+});
 
 // Mock the query hook
 vi.mock('../useDirectoryAdmin', () => ({
@@ -99,6 +106,10 @@ vi.mock('../useDirectoryAdmin', () => ({
     mutateAsync: vi.fn(),
     isPending: false,
   }),
+  useIssueTempAccessMutation: () => ({
+    mutateAsync: mockIssueTempAccessMutateAsync,
+    isPending: false,
+  }),
   useUpdateAllowlistStatusMutation: () => ({
     mutateAsync: vi.fn(),
     isPending: false,
@@ -160,7 +171,7 @@ describe('StaffDirectoryAdminRoute', () => {
     fireEvent.click(inviteButton);
 
     expect(screen.getByRole('dialog')).toBeInTheDocument();
-    expect(screen.getByLabelText(/google account email/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/account email/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/staff code/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/roster short name/i)).toBeInTheDocument();
   });
@@ -215,5 +226,41 @@ describe('StaffDirectoryAdminRoute', () => {
     expect((endReasonSelect as HTMLSelectElement).value).toBe('masters_program');
     expect(screen.getByRole('option', { name: /Quit Hospital/i })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /Masters Program/i })).toBeInTheDocument();
+  });
+
+  it('shows Temp Email badge, issues temporary password, and warns when changing email in edit modal', async () => {
+    renderWithProviders(<StaffDirectoryAdminRoute />);
+
+    // Both mock staff members have @example.com (non-UPM) emails -> Temp Email badges render
+    expect(screen.getAllByText('Temp Email').length).toBeGreaterThanOrEqual(2);
+
+    const editBtns = screen.getAllByRole('button', { name: /edit/i });
+    const sarahEditBtn = editBtns[1];
+    expect(sarahEditBtn).toBeDefined();
+    if (!sarahEditBtn) throw new Error('Sarah edit button not found');
+    fireEvent.click(sarahEditBtn);
+
+    expect(
+      screen.getByText(
+        /Temporary email active \(signs in via Temporary Login on the login screen\)/i,
+      ),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /Issue \/ Reset Temp Password/i }));
+    await waitFor(() => {
+      expect(mockIssueTempAccessMutateAsync).toHaveBeenCalledWith({
+        staffId: 2,
+        tempEmail: 'sarah@example.com',
+      });
+    });
+    expect(await screen.findByText('ED-Xy4z-Ab7k')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Copy WhatsApp Message/i })).toBeInTheDocument();
+
+    const emailInput = screen.getByLabelText(/account email/i);
+    fireEvent.change(emailInput, { target: { value: 'sarah@hsaas.upm.edu.my' } });
+
+    expect(
+      screen.getByText(/Changing this email will immediately unbind the old login/i),
+    ).toBeInTheDocument();
   });
 });

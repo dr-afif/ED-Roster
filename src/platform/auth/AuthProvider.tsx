@@ -367,6 +367,38 @@ function LiveAuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated');
   }, [metadata.isProduction, supabase, runBootstrap, updateTestPersona]);
 
+  const signInWithPassword = useCallback(
+    async (rawEmail: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+      const normalized = rawEmail.trim().toLowerCase();
+      if (!normalized || !normalized.includes('@')) {
+        return { ok: false, error: 'Please enter a valid temporary email address.' };
+      }
+      if (!password.trim()) {
+        return { ok: false, error: 'Please enter the temporary password.' };
+      }
+      try {
+        const { error } = await supabase.auth.signInWithPassword({
+          email: normalized,
+          password,
+        });
+        if (error) {
+          return {
+            ok: false,
+            error:
+              'Invalid temporary email or password. Please check with your Roster Administrator.',
+          };
+        }
+        return { ok: true };
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'Failed to sign in with temporary login.',
+        };
+      }
+    },
+    [supabase],
+  );
+
   const signOut = useCallback(async () => {
     try {
       try {
@@ -420,6 +452,7 @@ function LiveAuthProvider({ children }: { children: ReactNode }) {
       unapprovedEmail,
       errorMessage,
       signInWithGoogle,
+      signInWithPassword,
       signOut,
       retryBootstrap,
       testPersona,
@@ -437,6 +470,7 @@ function LiveAuthProvider({ children }: { children: ReactNode }) {
       unapprovedEmail,
       errorMessage,
       signInWithGoogle,
+      signInWithPassword,
       signOut,
       retryBootstrap,
       testPersona,

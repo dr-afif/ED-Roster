@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { UserPlus, X } from 'lucide-react';
+import { Check, Copy, KeyRound, UserPlus, X } from 'lucide-react';
 import { OwnerUxBoundary } from '@/platform/auth';
 import {
   Button,
@@ -14,9 +14,11 @@ import { FormField } from '@/shared/forms';
 import {
   useStaffDirectoryQuery,
   useCreateStaffMemberMutation,
+  useIssueTempAccessMutation,
   useUpdateAllowlistStatusMutation,
   useUpdateStaffMemberMutation,
   type DirectoryStaffMember,
+  type IssueTempAccessResult,
   type ServiceEndReason,
   type StaffServicePeriod,
 } from './useDirectoryAdmin';
@@ -71,6 +73,15 @@ const SHORT_MONTHS = [
 
 function getTodayIso(): string {
   return new Date().toISOString().slice(0, 10);
+}
+
+function isTemporaryNonUpmEmail(email?: string | null): boolean {
+  const normalized = (email ?? '').trim().toLowerCase();
+  const atIdx = normalized.lastIndexOf('@');
+  if (atIdx <= 0) return false;
+  const domain = normalized.slice(atIdx + 1);
+  if (!domain) return false;
+  return domain !== 'upm.edu.my' && !domain.endsWith('.upm.edu.my');
 }
 
 function formatPeriodDate(iso?: string | null): string {
@@ -266,6 +277,7 @@ export function StaffDirectoryAdminRoute() {
   const isMobile = useIsMobileViewport(639);
   const { data: staffList = [], isLoading, error } = useStaffDirectoryQuery();
   const createMutation = useCreateStaffMemberMutation();
+  const issueTempAccessMutation = useIssueTempAccessMutation();
   const updateStatusMutation = useUpdateAllowlistStatusMutation();
   const updateStaffMutation = useUpdateStaffMemberMutation();
 
@@ -278,6 +290,9 @@ export function StaffDirectoryAdminRoute() {
   // Modals state
   const [isInviteOpen, setIsInviteOpen] = useState(false);
   const [editingMember, setEditingMember] = useState<DirectoryStaffMember | null>(null);
+  const [issuedTempCreds, setIssuedTempCreds] = useState<IssueTempAccessResult | null>(null);
+  const [tempAccessError, setTempAccessError] = useState<string | null>(null);
+  const [copiedTempCreds, setCopiedTempCreds] = useState(false);
   const [statusActionTarget, setStatusActionTarget] = useState<{
     member: DirectoryStaffMember;
     action: 'active' | 'suspended' | 'revoked';
@@ -449,6 +464,9 @@ export function StaffDirectoryAdminRoute() {
   function handleOpenEdit(member: DirectoryStaffMember) {
     setEditFormError(null);
     setEditingMember(member);
+    setIssuedTempCreds(null);
+    setTempAccessError(null);
+    setCopiedTempCreds(false);
     const creds = splitCreds(
       member.staff_profile?.registration_number,
       member.staff_profile?.verification_status,
@@ -787,8 +805,18 @@ export function StaffDirectoryAdminRoute() {
                         {member.staff_profile.full_name}
                       </div>
                     ) : null}
-                    <div className="col-span-2 truncate border-t border-[#EFECE6] pt-1 text-[#57534E]">
-                      ✉️ {member.allowed_user?.email ?? member.staff_profile?.email ?? '—'}
+                    <div className="col-span-2 flex flex-wrap items-center gap-1.5 truncate border-t border-[#EFECE6] pt-1 text-[#57534E]">
+                      <span className="truncate">
+                        ✉️ {member.allowed_user?.email ?? member.staff_profile?.email ?? '—'}
+                      </span>
+                      {member.allowed_user?.status !== 'revoked' &&
+                      isTemporaryNonUpmEmail(
+                        member.allowed_user?.email ?? member.staff_profile?.email,
+                      ) ? (
+                        <span className="inline-flex shrink-0 items-center rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2 py-0.5 text-[9.5px] font-extrabold text-[#B45309]">
+                          Temp Email
+                        </span>
+                      ) : null}
                     </div>
                   </div>
 
@@ -1048,8 +1076,18 @@ export function StaffDirectoryAdminRoute() {
                               <span className="font-mono">{member.staff_code}</span>)
                             </span>
                           </div>
-                          <div className="text-[10.5px] text-[#78716C]">
-                            {member.allowed_user?.email ?? member.staff_profile?.email ?? '—'}
+                          <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#78716C]">
+                            <span>
+                              {member.allowed_user?.email ?? member.staff_profile?.email ?? '—'}
+                            </span>
+                            {member.allowed_user?.status !== 'revoked' &&
+                            isTemporaryNonUpmEmail(
+                              member.allowed_user?.email ?? member.staff_profile?.email,
+                            ) ? (
+                              <span className="inline-flex items-center rounded-full border border-[#FCD34D] bg-[#FEF3C7] px-2 py-0.5 text-[9px] font-extrabold text-[#B45309]">
+                                Temp Email
+                              </span>
+                            ) : null}
                           </div>
                           {(member.staff_profile?.staff_number ||
                             member.staff_profile?.ic_number) && (
@@ -1538,18 +1576,19 @@ export function StaffDirectoryAdminRoute() {
                     htmlFor="invite-email"
                     className="block text-[10px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
                   >
-                    Google Account Email (Optional)
+                    Account Email (Optional — UPM or Temporary)
                   </label>
                   <input
                     id="invite-email"
                     type="email"
                     value={inviteForm.email}
                     onChange={(e) => setInviteForm({ ...inviteForm, email: e.target.value })}
-                    placeholder="aina@hsaas.upm.edu.my (optional)"
+                    placeholder="aina@hsaas.upm.edu.my or personal email"
                     className="w-full rounded-[12px] border-[1.5px] border-[#E7E5E4] bg-white px-3 py-2 text-[12.5px] text-[#18181B] focus:border-[#0F766E] focus:outline-none"
                   />
                   <p className="mt-1 text-[10px] text-[#78716C]">
-                    Leave blank to roster without app access until their UPM email is ready.
+                    Enter a UPM email for Google sign-in, a temporary personal email for Temporary
+                    Login, or leave blank to roster without app access.
                   </p>
                 </div>
                 <div>
@@ -1879,7 +1918,7 @@ export function StaffDirectoryAdminRoute() {
                   htmlFor="edit-email"
                   className="block text-[10px] font-extrabold uppercase tracking-[0.04em] text-[#57534E] mb-1"
                 >
-                  Google Account Email
+                  Account Email (UPM or Temporary)
                 </label>
                 <input
                   id="edit-email"
@@ -1888,8 +1927,155 @@ export function StaffDirectoryAdminRoute() {
                   onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
                   className="w-full rounded-[12px] border-[1.5px] border-[#E7E5E4] bg-white px-3 py-2 text-[13px] text-[#18181B] focus:border-[#0F766E] focus:outline-none"
                 />
+                {(() => {
+                  const origEmail = (
+                    editingMember?.allowed_user?.email ??
+                    editingMember?.staff_profile?.email ??
+                    ''
+                  )
+                    .trim()
+                    .toLowerCase();
+                  const nextEmail = editForm.email.trim().toLowerCase();
+                  if (origEmail && nextEmail && nextEmail !== origEmail) {
+                    return (
+                      <p className="mt-1.5 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-2.5 py-1.5 text-[10.5px] font-medium text-[#92400E]">
+                        Changing this email will immediately unbind the old login and set the new
+                        email to Invited. All roster shifts, requests, and records remain intact.
+                      </p>
+                    );
+                  }
+                  if (origEmail && isTemporaryNonUpmEmail(origEmail)) {
+                    return (
+                      <p className="mt-1 text-[10px] text-[#B45309]">
+                        Temporary email active (signs in via Temporary Login on the login screen).
+                        Replace with their @upm.edu.my email once ready.
+                      </p>
+                    );
+                  }
+                  return null;
+                })()}
               </div>
             </div>
+
+            {editingMember &&
+              editingMember.allowed_user?.role !== 'owner' &&
+              (() => {
+                const candidateEmail = editForm.email.trim().toLowerCase();
+                const canIssueTemp = !candidateEmail || isTemporaryNonUpmEmail(candidateEmail);
+                if (!canIssueTemp) return null;
+                return (
+                  <div className="rounded-[16px] border border-[#FDE68A] bg-[#FFFBEB] p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.04em] text-[#92400E]">
+                          <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Temporary Access (Waiting for UPM Email)</span>
+                        </div>
+                        <p className="mt-0.5 text-[10.5px] text-[#78716C]">
+                          Generate a temporary password so this MO can sign in right away without a
+                          UPM email. Uses the email above (or auto-generates one if blank).
+                        </p>
+                      </div>
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        className="px-3 py-1.5 text-xs"
+                        disabled={issueTempAccessMutation.isPending}
+                        onClick={async () => {
+                          setTempAccessError(null);
+                          setCopiedTempCreds(false);
+                          try {
+                            const res = await issueTempAccessMutation.mutateAsync({
+                              staffId: editingMember.id,
+                              tempEmail: candidateEmail || undefined,
+                            });
+                            setIssuedTempCreds(res);
+                            setEditForm((prev) => ({ ...prev, email: res.email }));
+                            showToast(`Temporary login issued for ${res.staffName} ✓`);
+                          } catch (err) {
+                            setTempAccessError(
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to issue temporary password.',
+                            );
+                          }
+                        }}
+                      >
+                        {issueTempAccessMutation.isPending
+                          ? 'Generating...'
+                          : 'Issue / Reset Temp Password'}
+                      </Button>
+                    </div>
+
+                    {tempAccessError ? (
+                      <p className="rounded-lg border border-[#FECACA] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] font-medium text-[#B91C1C]">
+                        {tempAccessError}
+                      </p>
+                    ) : null}
+
+                    {issuedTempCreds ? (
+                      <div className="rounded-[12px] border border-[#A7F3D0] bg-[#ECFDF5] p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[10.5px] font-extrabold uppercase tracking-[0.04em] text-[#065F46]">
+                            Temporary Login Ready
+                          </span>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const appUrl = `${window.location.origin}${window.location.pathname}`;
+                              const msg = [
+                                `ED Roster Temporary Login (${issuedTempCreds.staffName})`,
+                                `Link: ${appUrl}`,
+                                `Click "Waiting for UPM email? Sign in with Temporary Login":`,
+                                `Email: ${issuedTempCreds.email}`,
+                                `Password: ${issuedTempCreds.temporaryPassword}`,
+                              ].join('\n');
+                              try {
+                                await navigator.clipboard.writeText(msg);
+                                setCopiedTempCreds(true);
+                                showToast('Copied temporary login details ✓');
+                              } catch {
+                                setTempAccessError('Could not copy to clipboard.');
+                              }
+                            }}
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#6EE7B7] bg-white px-2.5 py-1 text-[10.5px] font-extrabold text-[#065F46] hover:bg-[#D1FAE5]"
+                          >
+                            {copiedTempCreds ? (
+                              <>
+                                <Check className="h-3 w-3" aria-hidden="true" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" aria-hidden="true" />
+                                <span>Copy WhatsApp Message</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-1 gap-1.5 text-[11.5px] text-[#064E3B] sm:grid-cols-2">
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-[#047857]">
+                              Login Email:{' '}
+                            </span>
+                            <span className="font-mono font-bold break-all">
+                              {issuedTempCreds.email}
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-[10px] font-bold uppercase text-[#047857]">
+                              Password:{' '}
+                            </span>
+                            <span className="font-mono font-bold select-all">
+                              {issuedTempCreds.temporaryPassword}
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })()}
 
             <div className="grid grid-cols-2 gap-2">
               <div>
