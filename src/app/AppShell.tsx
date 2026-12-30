@@ -674,7 +674,13 @@ export function AppShell() {
         className="flex-1 min-w-0 max-w-full overflow-x-clip px-3.5 py-3 pb-24 focus:outline-none sm:px-6 sm:py-5 lg:px-[26px] lg:py-5 lg:pb-8"
       >
         <div className="mx-auto w-full min-w-0">
-          <div className="mb-2 flex items-center justify-end">
+          <div
+            className={
+              isOnRosterRoute
+                ? 'hidden lg:mb-2 lg:flex items-center justify-end'
+                : 'mb-2 flex items-center justify-end'
+            }
+          >
             <Link
               to="/about"
               data-testid="app-version-badge"

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
-import { stripShiftModifiers } from '@/shared/ui';
+import { createPortal } from 'react-dom';
+import { CalendarDays, Check, X } from 'lucide-react';
+import { APP_TIMEZONE } from '@/shared/dates';
+import { stripShiftModifiers, useIsMobileViewport } from '@/shared/ui';
 import type { EpAssignmentRow } from '../data/rosterQueries';
 import {
   getMoWorkMode,
@@ -92,17 +94,50 @@ export function RosterCalendarView({
   onUpdateEpAssignment,
   onBatchUpdateEpAssignments,
 }: RosterCalendarViewProps) {
+  const isMobileViewport = useIsMobileViewport(1023);
   const [isEpEditMode, setIsEpEditMode] = useState(false);
+  const [mobileColumnFocus, setMobileColumnFocus] = useState<'all' | 'mo' | 'ep'>('all');
+  const [prevFocusBeforeEpEdit, setPrevFocusBeforeEpEdit] = useState<'all' | 'mo' | 'ep' | null>(
+    null,
+  );
   const [activeEpStamp, setActiveEpStamp] = useState<string | null>(null);
+  const showMoCols = mobileColumnFocus !== 'ep';
+  const showEpCols = mobileColumnFocus !== 'mo';
+  const isFocusedMobile = mobileColumnFocus !== 'all';
+  const moColVisClass = showMoCols ? '' : 'hidden sm:table-cell';
+  const epColVisClass = showEpCols ? '' : 'hidden sm:table-cell';
+  const cellPadClass = isFocusedMobile ? 'py-2 sm:py-1.5' : 'py-1.5';
+  const epEditPadClass =
+    isMobileViewport && isEditable && isEpEditMode
+      ? 'py-2.5 px-1.5'
+      : `${cellPadClass} px-0.5 sm:px-1`;
   const [editingCell, setEditingCell] = useState<{
     dutyDate: string;
     slotType: EpSlotType;
   } | null>(null);
   const [editingValue, setEditingValue] = useState('');
   const editingCellRef = useRef<HTMLTableCellElement | null>(null);
+  const calendarTableRef = useRef<HTMLTableElement | null>(null);
+
+  const handleToggleEpEditMode = (next: boolean) => {
+    setIsEpEditMode(next);
+    if (next) {
+      if (isMobileViewport && mobileColumnFocus !== 'ep') {
+        setPrevFocusBeforeEpEdit(mobileColumnFocus);
+        setMobileColumnFocus('ep');
+      }
+    } else {
+      setEditingCell(null);
+      setActiveEpStamp(null);
+      if (prevFocusBeforeEpEdit !== null) {
+        setMobileColumnFocus(prevFocusBeforeEpEdit);
+        setPrevFocusBeforeEpEdit(null);
+      }
+    }
+  };
 
   useEffect(() => {
-    if (!editingCell) return;
+    if (!editingCell || isMobileViewport) return;
 
     const handleOutsidePointerDown = (event: MouseEvent | TouchEvent) => {
       const target = event.target as Node | null;
@@ -118,7 +153,16 @@ export function RosterCalendarView({
       document.removeEventListener('mousedown', handleOutsidePointerDown);
       document.removeEventListener('touchstart', handleOutsidePointerDown);
     };
-  }, [editingCell, editingValue, onUpdateEpAssignment]);
+  }, [editingCell, editingValue, onUpdateEpAssignment, isMobileViewport]);
+
+  useEffect(() => {
+    if (!isMobileViewport || !editingCell) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isMobileViewport, editingCell]);
 
   const staffMap = useMemo(() => {
     const map = new Map<number, StaffRosterIdentity>();
@@ -202,7 +246,25 @@ export function RosterCalendarView({
     return map;
   }, [periodDates, assignments, staffMap]);
 
-  const todayStr = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const todayStr = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        timeZone: APP_TIMEZONE,
+      }).format(new Date()),
+    [],
+  );
+  const hasTodayInPeriod = periodDates.includes(todayStr);
+  const handleJumpToTodayRow = () => {
+    const row = calendarTableRef.current?.querySelector<HTMLElement>(
+      `tr[data-calendar-date="${todayStr}"]`,
+    );
+    if (row && typeof row.scrollIntoView === 'function') {
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  };
   const myShortName = normalizeShortName(currentUserName).toLowerCase();
 
   const getEffectiveCellValue = (dutyDate: string, slotType: EpSlotType): string => {
@@ -310,43 +372,81 @@ export function RosterCalendarView({
   };
 
   return (
-    <div className="space-y-3">
-      {/* Centered Owner Action Pills */}
-      {isEditable ? (
-        <div className="flex flex-wrap items-center justify-center gap-2">
-          {onOpenPdfExport ? (
-            <button
-              type="button"
-              onClick={onOpenPdfExport}
-              className="rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-[11.5px] font-bold text-[#57534E] hover:border-stone-400 hover:text-[#18181B] transition cursor-pointer"
-            >
-              📄 Export PDF
-            </button>
-          ) : null}
+    <div
+      className={isMobileViewport && isEditable && isEpEditMode ? 'space-y-3 pb-44' : 'space-y-3'}
+    >
+      {/* Centered Action Strip: Mobile Column Focus + Today Jump + Desktop/Owner Action Pills */}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <div
+          role="group"
+          aria-label="Mobile column focus"
+          className="inline-flex sm:hidden items-center rounded-full bg-[#EAE4DA] p-[3px] select-none"
+        >
+          {(
+            [
+              { id: 'all', label: 'All' },
+              { id: 'mo', label: 'MO' },
+              { id: 'ep', label: 'EP' },
+            ] as const
+          ).map((opt) => {
+            const active = mobileColumnFocus === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => setMobileColumnFocus(opt.id)}
+                className={`min-h-[32px] rounded-full px-3 text-[11px] font-extrabold transition cursor-pointer ${
+                  active ? 'bg-[#18181B] text-white shadow-xs' : 'text-[#57534E]'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
 
+        {hasTodayInPeriod ? (
           <button
             type="button"
-            data-testid="toggle-edit-ep-mode"
-            onClick={() => {
-              setIsEpEditMode((prev) => !prev);
-              if (isEpEditMode) {
-                setEditingCell(null);
-                setActiveEpStamp(null);
-              }
-            }}
-            className={`rounded-full border px-3.5 py-1.5 text-[11.5px] font-extrabold transition cursor-pointer ${
-              isEpEditMode
-                ? 'border-[#0F766E] bg-[#0F766E] text-white'
-                : 'border-[#E7E5E4] bg-white text-[#57534E] hover:border-stone-400 hover:text-[#18181B]'
-            }`}
+            onClick={handleJumpToTodayRow}
+            className="inline-flex sm:hidden min-h-[32px] items-center gap-1 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 text-[11px] font-extrabold text-[#0F766E] cursor-pointer active:scale-[0.96]"
           >
-            {isEpEditMode ? '🎨 Done EP' : '🎨 Edit EP'}
+            <CalendarDays className="h-3.5 w-3.5" />
+            <span>Today</span>
           </button>
-        </div>
-      ) : null}
+        ) : null}
 
-      {/* EP 1-Click Painter Toolbar */}
-      {isEditable && isEpEditMode ? (
+        {isEditable ? (
+          <>
+            {onOpenPdfExport ? (
+              <button
+                type="button"
+                onClick={onOpenPdfExport}
+                className="hidden lg:inline-flex rounded-full border border-[#E7E5E4] bg-white px-3.5 py-1.5 text-[11.5px] font-bold text-[#57534E] hover:border-stone-400 hover:text-[#18181B] transition cursor-pointer"
+              >
+                📄 Export PDF
+              </button>
+            ) : null}
+
+            <button
+              type="button"
+              data-testid="toggle-edit-ep-mode"
+              onClick={() => handleToggleEpEditMode(!isEpEditMode)}
+              className={`min-h-[36px] rounded-full border px-3.5 py-1.5 text-[11.5px] font-extrabold transition cursor-pointer ${
+                isEpEditMode
+                  ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                  : 'border-[#E7E5E4] bg-white text-[#57534E] hover:border-stone-400 hover:text-[#18181B]'
+              }`}
+            >
+              {isEpEditMode ? '🎨 Done EP' : '🎨 Edit EP'}
+            </button>
+          </>
+        ) : null}
+      </div>
+
+      {/* Desktop EP 1-Click Painter Toolbar */}
+      {!isMobileViewport && isEditable && isEpEditMode ? (
         <div className="mx-auto max-w-[760px] lg:max-w-[1290px] rounded-[16px] border border-[#99F6E4] bg-[#F0FDFA] p-3 lg:p-4 shadow-2xs">
           <div className="mb-2 flex items-center justify-between gap-2">
             <span className="text-[11px] lg:text-[13px] font-extrabold text-[#0F766E]">
@@ -374,7 +474,7 @@ export function RosterCalendarView({
                   key={name}
                   type="button"
                   onClick={() => setActiveEpStamp(isSelected ? null : name)}
-                  className={`shrink-0 rounded-full border px-3 lg:px-4 py-1 lg:py-1.5 text-[10.5px] lg:text-xs font-bold transition cursor-pointer ${
+                  className={`shrink-0 min-h-[36px] rounded-full border px-3 lg:px-4 py-1.5 text-[11px] lg:text-xs font-bold transition cursor-pointer ${
                     isSelected
                       ? 'border-[#0F766E] bg-[#0F766E] text-white'
                       : 'border-[#E7E5E4] bg-white text-[#18181B] hover:border-[#0F766E]'
@@ -387,7 +487,7 @@ export function RosterCalendarView({
             <button
               type="button"
               onClick={() => setActiveEpStamp(activeEpStamp === CLEAR_STAMP ? null : CLEAR_STAMP)}
-              className={`shrink-0 rounded-full border px-3 lg:px-4 py-1 lg:py-1.5 text-[10.5px] lg:text-xs font-bold transition cursor-pointer ${
+              className={`shrink-0 min-h-[36px] rounded-full border px-3 lg:px-4 py-1.5 text-[11px] lg:text-xs font-bold transition cursor-pointer ${
                 activeEpStamp === CLEAR_STAMP
                   ? 'border-[#B91C1C] bg-[#B91C1C] text-white'
                   : 'border-[#FECACA] bg-white text-[#B91C1C] hover:bg-rose-50'
@@ -427,8 +527,8 @@ export function RosterCalendarView({
 
       {/* Unified App-Themed Printable Monthly Duty Roster Sheet (Mobile + Desktop) */}
       <div className="mx-auto max-w-[760px] lg:max-w-[1290px] rounded-[20px] sm:rounded-[22px] border border-[#EFECE6] bg-white p-2.5 sm:p-5 lg:p-7 shadow-[0_6px_22px_-6px_rgba(28,25,23,0.07)]">
-        {/* Printable Masthead (Sticky below Month Picker + Switcher bar) */}
-        <div className="sticky top-[157px] lg:top-[102px] z-10 -mx-2.5 px-2.5 sm:-mx-5 sm:px-5 lg:-mx-7 lg:px-7 pt-1 pb-3 lg:pb-4 mb-3 flex items-center justify-between gap-2.5 border-b border-[#EFECE6] bg-white">
+        {/* Printable Masthead (Sticky on desktop only to maximize mobile viewport height) */}
+        <div className="lg:sticky lg:top-[102px] lg:z-10 -mx-2.5 px-2.5 sm:-mx-5 sm:px-5 lg:-mx-7 lg:px-7 pt-1 pb-3 lg:pb-4 mb-3 flex items-center justify-between gap-2.5 border-b border-[#EFECE6] bg-white">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="h-8 lg:h-10 w-1 shrink-0 rounded-full bg-gradient-to-b from-[#0F766E] to-[#E06D53]" />
             <div className="min-w-0">
@@ -471,57 +571,78 @@ export function RosterCalendarView({
 
         {/* Whole-Month Printable Timetable */}
         <div className="overflow-clip rounded-[14px] border border-[#E7E5E4]">
-          <table className="w-full table-fixed border-collapse text-center text-[8px] sm:text-[10.5px] lg:text-[13px]">
-            <thead className="sticky top-[210px] sm:top-[218px] lg:top-[168px] z-10">
+          <table
+            ref={calendarTableRef}
+            className={`w-full table-fixed border-collapse text-center ${
+              isFocusedMobile ? 'text-[11px]' : 'text-[8px]'
+            } sm:text-[10.5px] lg:text-[13px]`}
+          >
+            <thead className="sticky top-[148px] lg:top-[168px] z-10">
               <tr className="bg-[#18181B] text-[#FAF8F5] select-none">
                 <th
                   rowSpan={2}
-                  className="w-[38px] sm:w-[58px] lg:w-[88px] border-b border-r border-white/12 py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.04em]"
+                  className="w-[44px] sm:w-[58px] lg:w-[88px] border-b border-r border-white/12 py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.04em]"
                 >
                   DATE
                 </th>
                 <th
                   rowSpan={2}
-                  className="w-[30px] sm:w-[44px] lg:w-[68px] border-b border-r border-white/12 py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.04em]"
+                  className="w-[34px] sm:w-[44px] lg:w-[68px] border-b border-r border-white/12 py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.04em]"
                 >
                   DAY
                 </th>
                 <th
                   colSpan={3}
-                  className="border-b border-r border-white/12 py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.05em]"
+                  className={`${moColVisClass} border-b border-r border-white/12 py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.05em]`}
                 >
                   MEDICAL OFFICER
                 </th>
                 <th
                   colSpan={3}
-                  className="border-b border-white/12 bg-[#0F766E] py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.05em]"
+                  className={`${epColVisClass} border-b border-white/12 bg-[#0F766E] py-1.5 lg:py-2.5 px-1 lg:px-2 font-extrabold tracking-[0.05em]`}
                 >
                   EMERGENCY PHYSICIAN
                 </th>
               </tr>
-              <tr className="bg-[#27272A] text-[#E7E5E4] text-[7px] sm:text-[9.5px] lg:text-[11.5px] select-none">
-                <th className="border-r border-white/10 py-1 lg:py-2 px-0.5 lg:px-2 font-bold">
+              <tr
+                className={`bg-[#27272A] text-[#E7E5E4] ${
+                  isFocusedMobile ? 'text-[9.5px]' : 'text-[7px]'
+                } sm:text-[9.5px] lg:text-[11.5px] select-none`}
+              >
+                <th
+                  className={`${moColVisClass} border-r border-white/10 py-1 lg:py-2 px-0.5 lg:px-2 font-bold`}
+                >
                   AM
                 </th>
-                <th className="border-r border-white/10 py-1 lg:py-2 px-0.5 lg:px-2 font-bold">
+                <th
+                  className={`${moColVisClass} border-r border-white/10 py-1 lg:py-2 px-0.5 lg:px-2 font-bold`}
+                >
                   PM
                 </th>
-                <th className="border-r border-white/12 py-1 lg:py-2 px-0.5 lg:px-2 font-bold">
+                <th
+                  className={`${moColVisClass} border-r border-white/12 py-1 lg:py-2 px-0.5 lg:px-2 font-bold`}
+                >
                   NIGHT
                 </th>
-                <th className="border-r border-white/12 bg-[#115E59] py-1 lg:py-2 px-0.5 lg:px-2 font-bold">
+                <th
+                  className={`${epColVisClass} border-r border-white/12 bg-[#115E59] py-1 lg:py-2 px-0.5 lg:px-2 font-bold`}
+                >
                   <div>AM</div>
                   <div className="text-[6.5px] sm:text-[7.5px] lg:text-[9.5px] font-semibold opacity-80">
                     8AM–4PM
                   </div>
                 </th>
-                <th className="border-r border-white/12 bg-[#115E59] py-1 lg:py-2 px-0.5 lg:px-2 font-bold">
+                <th
+                  className={`${epColVisClass} border-r border-white/12 bg-[#115E59] py-1 lg:py-2 px-0.5 lg:px-2 font-bold`}
+                >
                   <div>ONCALL</div>
                   <div className="text-[6.5px] sm:text-[7.5px] lg:text-[9.5px] font-semibold opacity-80">
                     4PM–8AM
                   </div>
                 </th>
-                <th className="bg-[#115E59] py-1 lg:py-2 px-0.5 lg:px-2 font-bold">
+                <th
+                  className={`${epColVisClass} bg-[#115E59] py-1 lg:py-2 px-0.5 lg:px-2 font-bold`}
+                >
                   <div>OFFICE HOUR</div>
                   <div className="text-[6.5px] sm:text-[7.5px] lg:text-[9.5px] font-semibold opacity-80">
                     8AM–5PM
@@ -552,7 +673,11 @@ export function RosterCalendarView({
                       : 'bg-white';
 
                 return (
-                  <tr key={dateStr} className={`${rowBg} border-t border-[#EFECE6]`}>
+                  <tr
+                    key={dateStr}
+                    data-calendar-date={dateStr}
+                    className={`${rowBg} border-t border-[#EFECE6]`}
+                  >
                     {/* DATE */}
                     <td
                       className={`border-r border-[#EFECE6] py-1.5 px-0.5 sm:px-1 align-middle font-extrabold text-[#18181B] ${
@@ -587,17 +712,23 @@ export function RosterCalendarView({
                     </td>
 
                     {/* MO AM */}
-                    <td className="border-r border-[#EFECE6] py-1.5 px-0.5 sm:px-1 align-middle">
+                    <td
+                      className={`${moColVisClass} border-r border-[#EFECE6] ${cellPadClass} px-0.5 sm:px-1 align-middle`}
+                    >
                       {renderMoList(dayData.am)}
                     </td>
 
                     {/* MO PM */}
-                    <td className="border-r border-[#EFECE6] py-1.5 px-0.5 sm:px-1 align-middle">
+                    <td
+                      className={`${moColVisClass} border-r border-[#EFECE6] ${cellPadClass} px-0.5 sm:px-1 align-middle`}
+                    >
                       {renderMoList(dayData.pm)}
                     </td>
 
                     {/* MO NIGHT */}
-                    <td className="border-r border-[#E7E5E4] py-1.5 px-0.5 sm:px-1 align-middle">
+                    <td
+                      className={`${moColVisClass} border-r border-[#E7E5E4] ${cellPadClass} px-0.5 sm:px-1 align-middle`}
+                    >
                       {renderMoList(dayData.night)}
                     </td>
 
@@ -615,13 +746,14 @@ export function RosterCalendarView({
                           ? 'Tap to add/remove EP Office Hour (AM)'
                           : undefined
                       }
-                      className={`border-r border-[#EFECE6] py-1.5 px-0.5 sm:px-1 align-middle font-bold uppercase text-[#0F766E] ${
+                      className={`${epColVisClass} border-r border-[#EFECE6] ${epEditPadClass} align-middle font-bold uppercase text-[#0F766E] ${
                         isEditable && isEpEditMode
                           ? 'cursor-pointer border border-dashed border-[#0F766E] bg-[#F0FDFA]'
                           : 'bg-[#0F766E]/[0.025]'
                       }`}
                     >
-                      {editingCell?.dutyDate === dateStr &&
+                      {!isMobileViewport &&
+                      editingCell?.dutyDate === dateStr &&
                       editingCell?.slotType === 'EP_OFFICE_HOUR' ? (
                         <div className="space-y-1 text-left" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap gap-1">
@@ -680,7 +812,7 @@ export function RosterCalendarView({
                               className="inline-flex items-center gap-0.5 break-words leading-[1.25]"
                             >
                               <span>{formatEpDisplayName(epName)}</span>
-                              {isEditable && isEpEditMode ? (
+                              {!isMobileViewport && isEditable && isEpEditMode ? (
                                 <button
                                   type="button"
                                   aria-label={`Remove ${epName}`}
@@ -714,13 +846,14 @@ export function RosterCalendarView({
                       title={
                         isEditable && isEpEditMode ? 'Tap to add/remove EP On Call' : undefined
                       }
-                      className={`border-r border-[#EFECE6] py-1.5 px-0.5 sm:px-1 align-middle font-bold uppercase text-[#92400E] ${
+                      className={`${epColVisClass} border-r border-[#EFECE6] ${epEditPadClass} align-middle font-bold uppercase text-[#92400E] ${
                         isEditable && isEpEditMode
                           ? 'cursor-pointer border border-dashed border-[#D97706] bg-[#FFFBEB]'
                           : 'bg-[#D97706]/[0.025]'
                       }`}
                     >
-                      {editingCell?.dutyDate === dateStr &&
+                      {!isMobileViewport &&
+                      editingCell?.dutyDate === dateStr &&
                       editingCell?.slotType === 'EP_ONCALL' ? (
                         <div className="space-y-1 text-left" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap gap-1">
@@ -779,7 +912,7 @@ export function RosterCalendarView({
                               className="inline-flex items-center gap-0.5 break-words leading-[1.25]"
                             >
                               <span>{formatEpDisplayName(epName)}</span>
-                              {isEditable && isEpEditMode ? (
+                              {!isMobileViewport && isEditable && isEpEditMode ? (
                                 <button
                                   type="button"
                                   aria-label={`Remove ${epName}`}
@@ -815,13 +948,14 @@ export function RosterCalendarView({
                           ? 'Tap to add/remove EP Office Hour (8AM–5PM) or click × to remove on leave'
                           : undefined
                       }
-                      className={`py-1.5 px-0.5 sm:px-1 align-middle font-bold uppercase text-[#0F766E] ${
+                      className={`${epColVisClass} ${epEditPadClass} align-middle font-bold uppercase text-[#0F766E] ${
                         isEditable && isEpEditMode
                           ? 'cursor-pointer border border-dashed border-[#0F766E] bg-[#F0FDFA]'
                           : 'bg-[#0F766E]/[0.025]'
                       }`}
                     >
-                      {editingCell?.dutyDate === dateStr &&
+                      {!isMobileViewport &&
+                      editingCell?.dutyDate === dateStr &&
                       editingCell?.slotType === 'EP_PASSIVE' ? (
                         <div className="space-y-1 text-left" onClick={(e) => e.stopPropagation()}>
                           <div className="flex flex-wrap gap-1">
@@ -880,7 +1014,7 @@ export function RosterCalendarView({
                               className="inline-flex items-center gap-0.5 break-words leading-[1.25]"
                             >
                               <span>{formatEpDisplayName(epName)}</span>
-                              {isEditable && isEpEditMode ? (
+                              {!isMobileViewport && isEditable && isEpEditMode ? (
                                 <button
                                   type="button"
                                   aria-label={`Remove ${epName}`}
@@ -928,6 +1062,244 @@ export function RosterCalendarView({
           <span className="font-bold text-[#78716C]">HSAAS ED · Printable Roster Sheet</span>
         </div>
       </div>
+
+      {/* Mobile Bottom-Docked EP Painter Tray */}
+      {isMobileViewport && isEditable && isEpEditMode
+        ? createPortal(
+            <div
+              data-testid="mobile-ep-edit-tray"
+              className="fixed bottom-0 left-0 right-0 z-[45] rounded-t-[22px] border-t border-[#99F6E4] bg-white/98 backdrop-blur-md px-3 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(24,24,27,0.18)] space-y-2 lg:hidden"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 truncate text-[11px] font-extrabold text-[#0F766E]">
+                  {activeEpStamp
+                    ? `Active: ${activeEpStamp === CLEAR_STAMP ? 'Eraser' : activeEpStamp}`
+                    : 'EP Painter · Tap cell to edit'}
+                </span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  {activeEpStamp ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveEpStamp(null)}
+                      className="min-h-[32px] rounded-full border border-[#99F6E4] bg-white px-2.5 text-[10.5px] font-bold text-[#0F766E] cursor-pointer"
+                    >
+                      Clear Stamp
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    onClick={() => handleToggleEpEditMode(false)}
+                    className="min-h-[34px] rounded-full bg-[#18181B] px-3 text-[11px] font-extrabold text-white cursor-pointer"
+                  >
+                    ✓ Done EP
+                  </button>
+                </div>
+              </div>
+
+              <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5">
+                {emergencyPhysicians.map((name) => {
+                  const isSelected = activeEpStamp === name;
+                  return (
+                    <button
+                      key={name}
+                      type="button"
+                      onClick={() => setActiveEpStamp(isSelected ? null : name)}
+                      className={`shrink-0 min-h-[38px] rounded-full border px-3.5 text-xs font-bold transition cursor-pointer ${
+                        isSelected
+                          ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                          : 'border-[#E7E5E4] bg-white text-[#18181B]'
+                      }`}
+                    >
+                      {formatEpDisplayName(name)}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActiveEpStamp(activeEpStamp === CLEAR_STAMP ? null : CLEAR_STAMP)
+                  }
+                  className={`shrink-0 min-h-[38px] rounded-full border px-3.5 text-xs font-bold transition cursor-pointer ${
+                    activeEpStamp === CLEAR_STAMP
+                      ? 'border-[#B91C1C] bg-[#B91C1C] text-white'
+                      : 'border-[#FECACA] bg-white text-[#B91C1C]'
+                  }`}
+                >
+                  🧹 Clear
+                </button>
+              </div>
+
+              {activeEpStamp && activeEpStamp !== CLEAR_STAMP ? (
+                <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => handleBatchFill('weekdays', 'EP_OFFICE_HOUR')}
+                    className="shrink-0 whitespace-nowrap min-h-[34px] rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 text-[11px] font-extrabold text-[#0F766E] cursor-pointer"
+                  >
+                    ⚡ Fill Weekdays (OH)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchFill('weekends', 'EP_ONCALL')}
+                    className="shrink-0 whitespace-nowrap min-h-[34px] rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 text-[11px] font-extrabold text-[#0F766E] cursor-pointer"
+                  >
+                    ⚡ Fill Weekends (OC)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleBatchFill('weekdays', 'EP_PASSIVE')}
+                    className="shrink-0 whitespace-nowrap min-h-[34px] rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 text-[11px] font-extrabold text-[#0F766E] cursor-pointer"
+                  >
+                    ⚡ Fill Weekdays (OH 8–5)
+                  </button>
+                </div>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {/* Mobile EP Slot Picker Bottom Sheet */}
+      {isMobileViewport && isEditable && isEpEditMode && editingCell
+        ? createPortal(
+            (() => {
+              const slotLabel =
+                editingCell.slotType === 'EP_OFFICE_HOUR'
+                  ? 'EP AM · 8AM–4PM'
+                  : editingCell.slotType === 'EP_ONCALL'
+                    ? 'EP On-Call · 4PM–8AM'
+                    : 'EP Office Hour · 8AM–5PM';
+              const isOncall = editingCell.slotType === 'EP_ONCALL';
+              const dateLabel = new Date(`${editingCell.dutyDate}T00:00:00Z`).toLocaleDateString(
+                'en-US',
+                {
+                  weekday: 'short',
+                  day: 'numeric',
+                  month: 'short',
+                  year: 'numeric',
+                  timeZone: 'UTC',
+                },
+              );
+
+              return (
+                <div
+                  className="fixed inset-0 z-[70] flex items-end justify-center bg-black/45 backdrop-blur-[2px]"
+                  onClick={() => setEditingCell(null)}
+                >
+                  <div
+                    role="dialog"
+                    aria-modal="true"
+                    aria-label="Edit EP assignment"
+                    data-testid="mobile-ep-slot-sheet"
+                    onClick={(e) => e.stopPropagation()}
+                    className="flex max-h-[80dvh] w-full max-w-lg flex-col overflow-hidden rounded-t-[24px] border-t border-[#E7E5E4] bg-white text-left shadow-2xl"
+                  >
+                    <div className="pt-2 shrink-0">
+                      <div className="mx-auto h-1 w-10 rounded-full bg-[#D6D3D1]" />
+                    </div>
+                    <div className="flex shrink-0 items-start justify-between gap-2 border-b border-[#F5F5F4] px-4 pt-2 pb-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#0F766E]">
+                          {slotLabel}
+                        </div>
+                        <h2 className="truncate text-sm font-extrabold text-[#18181B]">
+                          {dateLabel}
+                        </h2>
+                      </div>
+                      <button
+                        type="button"
+                        aria-label="Close EP editor"
+                        onClick={() => setEditingCell(null)}
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] cursor-pointer"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+
+                    <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain touch-pan-y px-4 py-3 space-y-3">
+                      <div className="space-y-1.5">
+                        <div className="text-[10px] font-extrabold uppercase tracking-wide text-[#78716C]">
+                          Select Emergency Physicians
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {emergencyPhysicians.map((epName) => {
+                            const active = parseEpNamesList(editingValue).some(
+                              (n) =>
+                                normalizeShortName(n).toLowerCase() ===
+                                normalizeShortName(epName).toLowerCase(),
+                            );
+                            return (
+                              <button
+                                key={epName}
+                                type="button"
+                                onClick={() =>
+                                  setEditingValue((prev) => toggleEpNameInList(prev, epName))
+                                }
+                                className={`min-h-[42px] rounded-full border px-3.5 text-xs font-extrabold transition cursor-pointer ${
+                                  active
+                                    ? isOncall
+                                      ? 'border-[#D97706] bg-[#D97706] text-white'
+                                      : 'border-[#0F766E] bg-[#0F766E] text-white'
+                                    : 'border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B]'
+                                }`}
+                              >
+                                {active
+                                  ? `✓ ${formatEpDisplayName(epName)}`
+                                  : formatEpDisplayName(epName)}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <label
+                          htmlFor="mobile-ep-manual-input"
+                          className="block text-[10px] font-extrabold uppercase tracking-wide text-[#78716C]"
+                        >
+                          Custom / Manual Entry
+                        </label>
+                        <input
+                          id="mobile-ep-manual-input"
+                          type="text"
+                          value={editingValue}
+                          onChange={(e) => setEditingValue(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') handleSaveInlineEdit();
+                            if (e.key === 'Escape') setEditingCell(null);
+                          }}
+                          placeholder="Dr. ..."
+                          className="min-h-[42px] w-full rounded-xl border border-[#E7E5E4] bg-[#FAF8F5] px-3 text-sm font-bold text-[#18181B] focus:border-[#0F766E] focus:bg-white focus:outline-none"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 items-center gap-2 border-t border-[#F5F5F4] px-4 py-3 pb-[calc(14px+env(safe-area-inset-bottom))]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onUpdateEpAssignment?.(editingCell.dutyDate, editingCell.slotType, '');
+                          setEditingCell(null);
+                        }}
+                        className="min-h-[40px] rounded-full border border-[#FECACA] bg-white px-4 text-xs font-extrabold text-[#B91C1C] cursor-pointer"
+                      >
+                        Clear Slot
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveInlineEdit}
+                        className="min-h-[40px] flex-1 rounded-full bg-[#0F766E] px-4 text-xs font-extrabold text-white cursor-pointer"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })(),
+            document.body,
+          )
+        : null}
     </div>
   );
 }

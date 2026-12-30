@@ -2,19 +2,26 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   AlertTriangle,
+  CalendarDays,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   FileText,
+  HelpCircle,
+  MoreHorizontal,
   RefreshCw,
+  RotateCw,
   ShieldAlert,
   Unlock,
+  UserCheck,
+  X,
 } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { isAdminPtpoUser, isEpUser, useAuth } from '@/platform/auth';
 import { queryKeys } from '@/platform/query';
 import type { Json } from '@/platform/supabase/database.types';
 import {
+  APP_TIMEZONE,
   FIRST_NATIVE_ROSTER_PERIOD,
   formatDateDmy,
   formatRosterPeriodLabel,
@@ -222,6 +229,10 @@ export function RosterPeriodRoute() {
   }
   const [isMonthWheelOpen, setIsMonthWheelOpen] = useState(false);
   const [isRotatedOverlayOpen, setIsRotatedOverlayOpen] = useState(false);
+  const [isMobileActionsOpen, setIsMobileActionsOpen] = useState(false);
+  const [isMobileLegendOpen, setIsMobileLegendOpen] = useState(false);
+  const [onlyMyRow, setOnlyMyRow] = useState(false);
+  const rosterGridScrollRef = useRef<HTMLDivElement | null>(null);
 
   // Modal control states
   const [isPdfExportModalOpen, setIsPdfExportModalOpen] = useState(false);
@@ -1658,6 +1669,36 @@ export function RosterPeriodRoute() {
     stageFastEditForKeys,
   ]);
 
+  const todayIsoDate = useMemo(
+    () =>
+      new Intl.DateTimeFormat('en-CA', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        timeZone: APP_TIMEZONE,
+      }).format(new Date()),
+    [],
+  );
+  const hasTodayInPeriod = periodDates.includes(todayIsoDate);
+  const currentUserInStaffList = useMemo(
+    () =>
+      enrichedDisplay.staffList.some(
+        (s) =>
+          (user?.staffId != null && s.id === user.staffId) ||
+          (Boolean(user?.staffCode) && s.staffCode === user?.staffCode),
+      ),
+    [enrichedDisplay.staffList, user],
+  );
+  const effectiveOnlyMyRow = isMobileViewport && onlyMyRow && currentUserInStaffList;
+  const displayedGridStaffList = useMemo(() => {
+    if (!effectiveOnlyMyRow) return enrichedDisplay.staffList;
+    return enrichedDisplay.staffList.filter(
+      (s) =>
+        (user?.staffId != null && s.id === user.staffId) ||
+        (Boolean(user?.staffCode) && s.staffCode === user?.staffCode),
+    );
+  }, [effectiveOnlyMyRow, enrichedDisplay.staffList, user]);
+
   if (!isPeriodValid) {
     const fallbackHref = `/rosters/${FIRST_NATIVE_ROSTER_PERIOD.year}/${FIRST_NATIVE_ROSTER_PERIOD.month}`;
     return (
@@ -1851,6 +1892,72 @@ export function RosterPeriodRoute() {
     }
   };
 
+  const handleExitTableEdit = () => {
+    setIsTableEditEnabled(false);
+    setQuickPaintCode(null);
+    setRosterEditMode('normal');
+    setFastAnchor(null);
+    setFastFocus(null);
+  };
+
+  const handleSaveCellNote = async (payload: {
+    staff: StaffRosterIdentity;
+    date: string;
+    shiftCode: string;
+    note: string;
+  }) => {
+    const trimmed = payload.note.trim();
+    if (isPlanning) {
+      upsertMutation.mutate(
+        {
+          staffId: payload.staff.id,
+          dutyDate: payload.date,
+          shiftCode: payload.shiftCode,
+          cellNote: trimmed,
+        },
+        {
+          onSuccess: () => showToast(trimmed ? 'Cell note saved ✓' : 'Cell note cleared ✓'),
+          onError: (err) => handleSaveError(err),
+        },
+      );
+      return;
+    }
+    if (isEnforced && viewMode === 'current') {
+      try {
+        await submitAmendmentMutation.mutateAsync({
+          category: 'admin_correction',
+          reason: trimmed ? 'Updated cell note' : 'Cleared cell note',
+          lines: [
+            {
+              staffId: payload.staff.id,
+              dutyDate: payload.date,
+              lineAction: 'modify',
+              fromShiftCode: payload.shiftCode,
+              toShiftCode: payload.shiftCode,
+              notes: trimmed,
+            },
+          ],
+        });
+        showToast(trimmed ? 'Cell note saved ✓' : 'Cell note cleared ✓');
+      } catch (err) {
+        handleSaveError(err);
+      }
+    }
+  };
+
+  const handleJumpToToday = () => {
+    const container = rosterGridScrollRef.current;
+    if (!container) return;
+    const th = container.querySelector<HTMLElement>(`th[data-roster-date="${todayIsoDate}"]`);
+    if (!th) return;
+    const targetLeft = Math.max(0, th.offsetLeft - 116);
+    if (typeof container.scrollTo === 'function') {
+      container.scrollTo({ left: targetLeft, behavior: 'smooth' });
+    } else {
+      container.scrollLeft = targetLeft;
+    }
+  };
+
   return (
     <div className="space-y-3">
       {/* Desktop Top Header Row (Hidden on Mobile — Mobile app bar already shows "Roster" + PDF icon) */}
@@ -1999,137 +2106,285 @@ export function RosterPeriodRoute() {
         </div>
       ) : null}
 
-      {/* Mobile Owner Lifecycle Bar */}
-      {isMobileViewport && isOwner && isEnforced ? (
-        <div className="lg:hidden space-y-1">
-          <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5">
-            <button
-              type="button"
-              onClick={() => setViewMode('current')}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                viewMode === 'current'
-                  ? 'border-[#18181B] bg-[#18181B] text-white'
-                  : 'border-[#E7E5E4] bg-white text-[#57534E]'
-              }`}
-            >
-              ⚡ Current Active
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('planned')}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                viewMode === 'planned'
-                  ? 'border-[#18181B] bg-[#18181B] text-white'
-                  : 'border-[#E7E5E4] bg-white text-[#57534E]'
-              }`}
-            >
-              🔒 Original Planned
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('changes')}
-              className={`shrink-0 rounded-full border px-3 py-1.5 text-[11px] font-bold transition cursor-pointer ${
-                viewMode === 'changes'
-                  ? 'border-[#18181B] bg-[#18181B] text-white'
-                  : 'border-[#E7E5E4] bg-white text-[#57534E]'
-              }`}
-            >
-              📜 Changes &amp; Audit ({amendmentEvents.length})
-            </button>
-          </div>
+      {/* Slim Mobile Lifecycle Indicator (shown only when viewing Planned or Audit history) */}
+      {isMobileViewport && isOwner && isEnforced && viewMode !== 'current' ? (
+        <div className="flex items-center justify-between gap-2 rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-2 text-[11px] font-bold text-[#92400E] lg:hidden">
+          <span className="truncate">
+            {viewMode === 'planned'
+              ? '🔒 Viewing Original Planned (Read-Only)'
+              : `📜 Viewing Changes & Audit (${amendmentEvents.length})`}
+          </span>
+          <button
+            type="button"
+            onClick={() => setViewMode('current')}
+            className="shrink-0 rounded-full bg-[#18181B] px-2.5 py-1 text-[10.5px] font-extrabold text-white cursor-pointer"
+          >
+            Back to Live
+          </button>
         </div>
       ) : null}
 
       {viewMode !== 'changes' ? (
         <>
-          {/* Sticky Month Picker + View Switcher Bar */}
-          <div className="sticky top-[55px] lg:top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FAF8F5]/95 backdrop-blur-xs space-y-2">
-            {/* Centered Month Navigator Bar (Clickable Wheel Picker) + Quick Refresh */}
-            <div className="relative flex items-center justify-center gap-5 rounded-[16px] border border-[#E7E5E4] bg-white px-4 py-1.5 shadow-2xs">
-              <button
-                type="button"
-                onClick={handlePrevMonth}
-                aria-label="Previous Month"
-                title="Previous Month"
-                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.92]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-              </button>
+          {isMobileViewport ? (
+            /* Compact 2-Row Mobile Sticky Header (No overlapping absolute buttons) */
+            <div className="sticky top-[55px] z-20 -mx-1 px-1 py-1.5 bg-[#FAF8F5]/95 backdrop-blur-xs space-y-1.5">
+              {/* Row 1: Flex Month Navigator + Icon Refresh + Owner Overflow Menu */}
+              <div className="flex items-center gap-1.5 rounded-[16px] border border-[#E7E5E4] bg-white px-2 py-1.5 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  aria-label="Previous Month"
+                  title="Previous Month"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.94]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
 
-              <button
-                type="button"
-                onClick={() => setIsMonthWheelOpen(true)}
-                title="Click to pick month"
-                className="cursor-pointer rounded-xl px-3 py-0.5 text-center transition hover:bg-[#FAF8F5]"
-              >
-                <div className="text-[13.5px] font-extrabold text-[#18181B]">
-                  {periodLabel} <span className="text-[10px] text-[#0F766E]">▾</span>
+                <button
+                  type="button"
+                  onClick={() => setIsMonthWheelOpen(true)}
+                  title="Click to pick month"
+                  className="flex-1 min-w-0 cursor-pointer rounded-xl px-1.5 py-0.5 text-center transition hover:bg-[#FAF8F5]"
+                >
+                  <div className="truncate text-[13.5px] font-extrabold text-[#18181B]">
+                    {periodLabel} <span className="text-[10px] text-[#0F766E]">▾</span>
+                  </div>
+                  <div className="truncate text-[9.5px] font-semibold text-[#78716C]">
+                    {periodDates.length} Days · {periodStatusLabel}
+                    {isOwner && isEnforced && viewMode !== 'current'
+                      ? ` · ${viewMode === 'planned' ? 'Planned' : 'Audit'}`
+                      : ''}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isAtMaxAllowedMonth}
+                  onClick={handleNextMonth}
+                  aria-label="Next Month"
+                  title={
+                    isAtMaxAllowedMonth ? 'Upcoming draft months are not available' : 'Next Month'
+                  }
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.94] disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isRefreshing}
+                  onClick={() => void handleRefreshRoster()}
+                  aria-label="Update roster"
+                  title="Refresh latest roster data"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 transition cursor-pointer active:scale-[0.94]"
+                >
+                  <RefreshCw className={`h-4 w-4 ${isRefreshing ? 'animate-spin' : ''}`} />
+                </button>
+
+                {isOwner ? (
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileActionsOpen(true)}
+                    aria-label="More roster actions"
+                    title="More roster actions"
+                    className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.94]"
+                  >
+                    <MoreHorizontal className="h-4 w-4" />
+                    {viewMode !== 'current' || amendmentEvents.length > 0 ? (
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-[#0F766E] ring-1 ring-white"
+                      />
+                    ) : null}
+                  </button>
+                ) : null}
+              </div>
+
+              {/* Row 2: Compact View Switcher + Legend Popover + Rotate + Owner Edit Toggle */}
+              <div className="flex items-center gap-1.5">
+                <div className="relative flex-1 min-w-0 grid grid-cols-2 rounded-full bg-[#EAE4DA] p-[3px] select-none">
+                  <div
+                    className={`absolute top-[3px] bottom-[3px] left-[3px] w-[calc(50%-3px)] rounded-full bg-[#18181B] shadow-[0_3px_10px_rgba(0,0,0,0.16)] transition-transform duration-200 ${
+                      viewFormat === 'calendar' ? 'translate-x-full' : 'translate-x-0'
+                    }`}
+                  />
+                  <button
+                    type="button"
+                    id="tab-btn-table"
+                    data-testid="tab-btn-table"
+                    onClick={() => setViewFormat('table')}
+                    className={`relative z-10 h-[30px] text-[11.5px] font-extrabold transition-colors cursor-pointer ${
+                      viewFormat === 'table' ? 'text-white' : 'text-[#57534E]'
+                    }`}
+                  >
+                    Table View
+                  </button>
+                  <button
+                    type="button"
+                    id="tab-btn-calendar"
+                    data-testid="tab-btn-calendar"
+                    onClick={() => setViewFormat('calendar')}
+                    className={`relative z-10 h-[30px] text-[11.5px] font-extrabold transition-colors cursor-pointer ${
+                      viewFormat === 'calendar' ? 'text-white' : 'text-[#57534E]'
+                    }`}
+                  >
+                    Month<span className="sr-only"> (Calendar View)</span>
+                  </button>
                 </div>
-                <div className="text-[9.5px] font-semibold text-[#78716C]">
-                  {periodDates.length} Days · {periodStatusLabel}
+
+                {viewFormat === 'table' ? (
+                  <div className="flex shrink-0 items-center gap-1">
+                    <button
+                      type="button"
+                      aria-label="Toggle roster legend"
+                      aria-expanded={isMobileLegendOpen}
+                      title="Roster legend"
+                      onClick={() => setIsMobileLegendOpen((prev) => !prev)}
+                      className={`inline-flex h-9 w-9 items-center justify-center rounded-full border transition cursor-pointer active:scale-[0.94] ${
+                        isMobileLegendOpen
+                          ? 'border-[#0F766E] bg-[#F0FDFA] text-[#0F766E]'
+                          : 'border-[#E7E5E4] bg-white text-[#57534E]'
+                      }`}
+                    >
+                      <HelpCircle className="h-4 w-4" />
+                    </button>
+
+                    <button
+                      type="button"
+                      aria-label="Full View / Rotate"
+                      title="Full View / Rotate"
+                      onClick={() => setIsRotatedOverlayOpen(true)}
+                      className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[#E7E5E4] bg-white text-[#57534E] hover:text-[#18181B] transition cursor-pointer active:scale-[0.94]"
+                    >
+                      <RotateCw className="h-4 w-4" />
+                    </button>
+
+                    {isOwner && !isLegacyReadOnly && !isClosed ? (
+                      <button
+                        type="button"
+                        aria-label={isTableEditEnabled ? 'Done Editing' : 'Edit Roster'}
+                        onClick={() => {
+                          if (isTableEditEnabled) {
+                            handleExitTableEdit();
+                          } else {
+                            setIsTableEditEnabled(true);
+                          }
+                        }}
+                        className={`inline-flex h-9 items-center justify-center rounded-full px-3 text-[11px] font-extrabold shadow-2xs transition cursor-pointer active:scale-[0.96] ${
+                          isTableEditEnabled
+                            ? 'bg-[#18181B] text-white'
+                            : 'bg-[#0F766E] text-white hover:bg-[#115E59]'
+                        }`}
+                      >
+                        {isTableEditEnabled ? '✓ Done' : '✏️ Edit'}
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+
+              {/* Collapsible Mobile Legend Popover */}
+              {viewFormat === 'table' && isMobileLegendOpen ? (
+                <div
+                  role="region"
+                  aria-label="Roster legend"
+                  className="flex items-start justify-between gap-2 rounded-[14px] border border-[#E7E5E4] bg-white px-3 py-2 shadow-sm"
+                >
+                  <div className="min-w-0 flex-1">
+                    <RosterLegendItems />
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Close legend"
+                    onClick={() => setIsMobileLegendOpen(false)}
+                    className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] cursor-pointer"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-              </button>
-
-              <button
-                type="button"
-                disabled={isAtMaxAllowedMonth}
-                onClick={handleNextMonth}
-                aria-label="Next Month"
-                title={
-                  isAtMaxAllowedMonth ? 'Upcoming draft months are not available' : 'Next Month'
-                }
-                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.92] disabled:opacity-35 disabled:cursor-not-allowed"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-
-              <button
-                type="button"
-                disabled={isRefreshing}
-                onClick={() => void handleRefreshRoster()}
-                aria-label="Update roster"
-                title="Refresh latest roster data"
-                className="lg:hidden absolute right-2.5 inline-flex items-center gap-1 rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-2.5 py-1 text-[10.5px] font-extrabold text-[#0F766E] hover:bg-[#F0FDFA] disabled:opacity-50 cursor-pointer"
-              >
-                <RefreshCw className={`h-3 w-3 ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span>Update</span>
-              </button>
+              ) : null}
             </div>
+          ) : (
+            /* Desktop Sticky Month Picker + View Switcher Bar */
+            <div className="sticky top-0 z-20 -mx-1 px-1 py-1.5 bg-[#FAF8F5]/95 backdrop-blur-xs space-y-2">
+              <div className="relative flex items-center justify-center gap-5 rounded-[16px] border border-[#E7E5E4] bg-white px-4 py-1.5 shadow-2xs">
+                <button
+                  type="button"
+                  onClick={handlePrevMonth}
+                  aria-label="Previous Month"
+                  title="Previous Month"
+                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.92]"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
 
-            {/* Full-Width 2-Tab Sliding Switch: Table View | Month */}
-            <div className="relative grid grid-cols-2 rounded-full bg-[#EAE4DA] p-[3px] select-none">
-              <div
-                className={`absolute top-[3px] bottom-[3px] left-[3px] w-[calc(50%-3px)] rounded-full bg-[#18181B] shadow-[0_3px_10px_rgba(0,0,0,0.16)] transition-transform duration-200 ${
-                  viewFormat === 'calendar' ? 'translate-x-full' : 'translate-x-0'
-                }`}
-              />
-              <button
-                type="button"
-                id="tab-btn-table"
-                data-testid="tab-btn-table"
-                onClick={() => setViewFormat('table')}
-                className={`relative z-10 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
-                  viewFormat === 'table' ? 'text-white' : 'text-[#57534E]'
-                }`}
-              >
-                Table View
-              </button>
-              <button
-                type="button"
-                id="tab-btn-calendar"
-                data-testid="tab-btn-calendar"
-                onClick={() => setViewFormat('calendar')}
-                className={`relative z-10 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
-                  viewFormat === 'calendar' ? 'text-white' : 'text-[#57534E]'
-                }`}
-              >
-                Month<span className="sr-only"> (Calendar View)</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => setIsMonthWheelOpen(true)}
+                  title="Click to pick month"
+                  className="cursor-pointer rounded-xl px-3 py-0.5 text-center transition hover:bg-[#FAF8F5]"
+                >
+                  <div className="text-[13.5px] font-extrabold text-[#18181B]">
+                    {periodLabel} <span className="text-[10px] text-[#0F766E]">▾</span>
+                  </div>
+                  <div className="text-[9.5px] font-semibold text-[#78716C]">
+                    {periodDates.length} Days · {periodStatusLabel}
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isAtMaxAllowedMonth}
+                  onClick={handleNextMonth}
+                  aria-label="Next Month"
+                  title={
+                    isAtMaxAllowedMonth ? 'Upcoming draft months are not available' : 'Next Month'
+                  }
+                  className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B] hover:bg-stone-100 transition cursor-pointer active:scale-[0.92] disabled:opacity-35 disabled:cursor-not-allowed"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="relative grid grid-cols-2 rounded-full bg-[#EAE4DA] p-[3px] select-none">
+                <div
+                  className={`absolute top-[3px] bottom-[3px] left-[3px] w-[calc(50%-3px)] rounded-full bg-[#18181B] shadow-[0_3px_10px_rgba(0,0,0,0.16)] transition-transform duration-200 ${
+                    viewFormat === 'calendar' ? 'translate-x-full' : 'translate-x-0'
+                  }`}
+                />
+                <button
+                  type="button"
+                  id="tab-btn-table"
+                  data-testid="tab-btn-table"
+                  onClick={() => setViewFormat('table')}
+                  className={`relative z-10 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+                    viewFormat === 'table' ? 'text-white' : 'text-[#57534E]'
+                  }`}
+                >
+                  Table View
+                </button>
+                <button
+                  type="button"
+                  id="tab-btn-calendar"
+                  data-testid="tab-btn-calendar"
+                  onClick={() => setViewFormat('calendar')}
+                  className={`relative z-10 py-2 text-xs font-extrabold transition-colors cursor-pointer ${
+                    viewFormat === 'calendar' ? 'text-white' : 'text-[#57534E]'
+                  }`}
+                >
+                  Month<span className="sr-only"> (Calendar View)</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
-          {/* Owner-Only Read-Only Protection & Quick Shift Palette Bar (Table View) */}
-          {isOwner && !isLegacyReadOnly && !isClosed && viewFormat === 'table' ? (
+          {/* Desktop Owner-Only Read-Only Protection & Quick Shift Palette Bar (Table View) */}
+          {!isMobileViewport &&
+          isOwner &&
+          !isLegacyReadOnly &&
+          !isClosed &&
+          viewFormat === 'table' ? (
             isTableEditEnabled ? (
               <div className="sticky top-2 z-30 rounded-[16px] border border-[#E7E5E4] bg-[#FAF8F5]/95 backdrop-blur-xs p-3 space-y-2.5 shadow-[0_8px_22px_-8px_rgba(24,24,27,0.16)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2235,13 +2490,7 @@ export function RosterPeriodRoute() {
                     ) : null}
                     <button
                       type="button"
-                      onClick={() => {
-                        setIsTableEditEnabled(false);
-                        setQuickPaintCode(null);
-                        setRosterEditMode('normal');
-                        setFastAnchor(null);
-                        setFastFocus(null);
-                      }}
+                      onClick={handleExitTableEdit}
                       className="rounded-full bg-[#18181B] px-3 py-1 text-[10.5px] font-extrabold text-white cursor-pointer"
                     >
                       ✓ Done Editing
@@ -2437,7 +2686,7 @@ export function RosterPeriodRoute() {
                 </button>
               </div>
             )
-          ) : viewFormat === 'table' ? (
+          ) : !isMobileViewport && viewFormat === 'table' ? (
             <div className="rounded-[14px] border border-[#E7E5E4] bg-[#FAF8F5] px-3.5 py-2">
               <RosterLegendItems />
             </div>
@@ -2497,21 +2746,41 @@ export function RosterPeriodRoute() {
           onBatchUpdateEpAssignments={handleBatchUpdateEpAssignments}
         />
       ) : (
-        <>
-          {/* Mobile Full View / Rotate Pill */}
-          <div className="flex justify-center pb-0.5 lg:hidden">
-            <button
-              type="button"
-              onClick={() => setIsRotatedOverlayOpen(true)}
-              className="rounded-full border border-[#E7E5E4] bg-white px-4 py-1.5 text-[11.5px] font-bold text-[#57534E] shadow-2xs hover:border-stone-400 hover:text-[#18181B] cursor-pointer"
-            >
-              🔄 Full View / Rotate
-            </button>
-          </div>
+        <div className={isMobileViewport && isTableEditEnabled ? 'pb-40 space-y-2' : 'space-y-2'}>
+          {/* Mobile Quick Focus Chips: Jump to Today & My Row */}
+          {isMobileViewport && (hasTodayInPeriod || currentUserInStaffList) ? (
+            <div className="flex items-center gap-1.5">
+              {hasTodayInPeriod ? (
+                <button
+                  type="button"
+                  onClick={handleJumpToToday}
+                  className="inline-flex min-h-[32px] items-center gap-1.5 rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 text-[11px] font-extrabold text-[#0F766E] hover:bg-[#CCFBF1] transition cursor-pointer active:scale-[0.96]"
+                >
+                  <CalendarDays className="h-3.5 w-3.5" />
+                  <span>Today</span>
+                </button>
+              ) : null}
+              {currentUserInStaffList ? (
+                <button
+                  type="button"
+                  aria-pressed={effectiveOnlyMyRow}
+                  onClick={() => setOnlyMyRow((prev) => !prev)}
+                  className={`inline-flex min-h-[32px] items-center gap-1.5 rounded-full border px-3 text-[11px] font-extrabold transition cursor-pointer active:scale-[0.96] ${
+                    effectiveOnlyMyRow
+                      ? 'border-[#18181B] bg-[#18181B] text-white'
+                      : 'border-[#E7E5E4] bg-white text-[#57534E] hover:border-stone-400'
+                  }`}
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  <span>My Row</span>
+                </button>
+              ) : null}
+            </div>
+          ) : null}
 
           <RosterGrid
             periodDates={periodDates}
-            staffList={enrichedDisplay.staffList}
+            staffList={displayedGridStaffList}
             assignments={tableAssignments}
             explicitAssignmentKeys={isPlanning ? explicitDraftAssignmentKeys : undefined}
             shiftDefinitions={shiftDefinitions}
@@ -2535,6 +2804,15 @@ export function RosterPeriodRoute() {
             onJumpToIssue={isOwner ? handleJumpToIssue : undefined}
             onSelectCell={handleCellSelect}
             onBlockedEditTap={() => showToast('Tap "Edit Roster" to edit')}
+            currentUserId={user?.staffId}
+            currentUserStaffCode={user?.staffCode}
+            todayIsoDate={todayIsoDate}
+            scrollContainerRef={rosterGridScrollRef}
+            canEditCellNotes={
+              isOwner && !isLegacyReadOnly && !isClosed && (isPlanning || viewMode === 'current')
+            }
+            isSavingCellNote={upsertMutation.isPending || submitAmendmentMutation.isPending}
+            onSaveCellNote={handleSaveCellNote}
           />
 
           {/* Owner-Only Tallies, Admin Monthly Memo, Rules Engine & Snapshot Archive */}
@@ -2666,8 +2944,367 @@ export function RosterPeriodRoute() {
               ) : null}
             </>
           ) : null}
-        </>
+        </div>
       )}
+
+      {/* Mobile Bottom-Docked Edit Tray (Replaces top sticky bar to prevent collisions) */}
+      {isMobileViewport &&
+      isOwner &&
+      !isLegacyReadOnly &&
+      !isClosed &&
+      viewMode !== 'changes' &&
+      viewFormat === 'table' &&
+      isTableEditEnabled ? (
+        <div
+          data-testid="mobile-edit-tray"
+          className="fixed bottom-0 left-0 right-0 z-[45] rounded-t-[22px] border-t border-[#E7E5E4] bg-white/98 backdrop-blur-md px-3 pt-2.5 pb-[calc(12px+env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(24,24,27,0.18)] space-y-2 lg:hidden"
+        >
+          {/* Tray Row 1: Mode Chips + Done */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto min-w-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setRosterEditMode('normal');
+                  setQuickPaintCode(null);
+                }}
+                className={`shrink-0 min-h-[34px] rounded-full border px-3 text-[11px] font-bold cursor-pointer ${
+                  rosterEditMode === 'normal'
+                    ? 'bg-[#18181B] text-white border-[#18181B]'
+                    : 'bg-white text-[#57534E] border-[#E7E5E4]'
+                }`}
+              >
+                📋 Normal
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRosterEditMode('standby');
+                  setQuickPaintCode(null);
+                }}
+                className={`shrink-0 min-h-[34px] rounded-full border px-3 text-[11px] font-bold cursor-pointer ${
+                  rosterEditMode === 'standby'
+                    ? 'bg-[#B45309] text-white border-[#B45309]'
+                    : 'bg-white text-[#57534E] border-[#E7E5E4]'
+                }`}
+              >
+                🟡 Standby (S)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setRosterEditMode('extended');
+                  setQuickPaintCode(null);
+                }}
+                className={`shrink-0 min-h-[34px] rounded-full border px-3 text-[11px] font-bold cursor-pointer ${
+                  rosterEditMode === 'extended'
+                    ? 'bg-[#0F766E] text-white border-[#0F766E]'
+                    : 'bg-white text-[#57534E] border-[#E7E5E4]'
+                }`}
+              >
+                🔵 Extended (EX)
+              </button>
+              {isPlanning ? (
+                <button
+                  type="button"
+                  onClick={handleSyncAllExtended}
+                  className="shrink-0 min-h-[34px] rounded-full border border-[#99F6E4] bg-[#F0FDFA] px-3 text-[11px] font-extrabold text-[#0F766E] cursor-pointer"
+                >
+                  ✨ Sync EX
+                </button>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              aria-label="Done Editing"
+              onClick={handleExitTableEdit}
+              className="shrink-0 min-h-[34px] rounded-full bg-[#18181B] px-3 text-[11px] font-extrabold text-white cursor-pointer"
+            >
+              ✓ Done
+            </button>
+          </div>
+
+          {/* Tray Row 2: 1-Tap Paint Stamps or Compact Hint */}
+          {rosterEditMode === 'normal' ? (
+            <div className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto py-0.5">
+              {PALETTE_CODES.map((c) => {
+                const isActive = quickPaintCode === c;
+                return (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setQuickPaintCode((prev) => (prev === c ? null : c))}
+                    className={`shrink-0 min-h-[34px] rounded-full px-3 text-[11px] font-extrabold cursor-pointer transition ${getShiftToneClasses(
+                      c,
+                    )} ${
+                      isActive
+                        ? 'ring-2 ring-[#18181B] ring-offset-1 scale-[1.04] shadow-xs'
+                        : 'opacity-90'
+                    }`}
+                  >
+                    {c}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setQuickPaintCode((prev) => (prev === '' ? null : ''))}
+                className={`shrink-0 min-h-[34px] rounded-full border px-3 text-[11px] font-extrabold cursor-pointer transition ${
+                  quickPaintCode === ''
+                    ? 'bg-[#B91C1C] text-white border-[#B91C1C] ring-2 ring-[#18181B] ring-offset-1'
+                    : 'bg-white text-[#B91C1C] border-[#FECACA]'
+                }`}
+              >
+                Clear
+              </button>
+              {quickPaintCode !== null ? (
+                <button
+                  type="button"
+                  onClick={() => setQuickPaintCode(null)}
+                  className="shrink-0 min-h-[34px] rounded-full border border-[#E7E5E4] bg-[#FAF8F5] px-3 text-[11px] font-bold text-[#57534E] cursor-pointer"
+                >
+                  Exit Paint
+                </button>
+              ) : null}
+            </div>
+          ) : rosterEditMode === 'standby' ? (
+            <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1.5 text-[11px] font-bold text-[#92400E]">
+              Tap off/leave cell to toggle Standby (S)
+            </div>
+          ) : (
+            <div className="rounded-xl border border-[#99F6E4] bg-[#F0FDFA] px-3 py-1.5 text-[11px] font-bold text-[#0F766E]">
+              Tap working cell to toggle Extended (EX)
+            </div>
+          )}
+
+          {/* Tray Row 3: Undo/Redo + Save Status */}
+          <div className="flex items-center justify-between gap-2 border-t border-[#EFECE6] pt-2">
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                aria-label="Undo last edit"
+                disabled={editUndoStack.length === 0}
+                onClick={handleUndoStep}
+                className="min-h-[34px] rounded-full border border-[#E7E5E4] bg-white px-3 text-[11px] font-extrabold text-[#18181B] disabled:opacity-40 cursor-pointer"
+              >
+                ↩ Undo{editUndoStack.length > 0 ? ` (${editUndoStack.length})` : ''}
+              </button>
+              <button
+                type="button"
+                aria-label="Redo edit"
+                disabled={editRedoStack.length === 0}
+                onClick={handleRedoStep}
+                className="min-h-[34px] rounded-full border border-[#E7E5E4] bg-white px-3 text-[11px] font-extrabold text-[#18181B] disabled:opacity-40 cursor-pointer"
+              >
+                ↪ Redo{editRedoStack.length > 0 ? ` (${editRedoStack.length})` : ''}
+              </button>
+            </div>
+            {Object.keys(pendingFastEdits).length > 0 ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={batchSaveDraftMutation.isPending}
+                  onClick={() => {
+                    setPendingFastEdits({});
+                    setEditUndoStack((prev) => prev.filter((s) => s.kind !== 'staged'));
+                    setEditRedoStack((prev) => prev.filter((s) => s.kind !== 'staged'));
+                    showToast('Discarded unsaved edits');
+                  }}
+                  className="min-h-[34px] rounded-full border border-[#E7E5E4] bg-white px-2.5 text-[11px] font-bold text-[#57534E] cursor-pointer"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  disabled={batchSaveDraftMutation.isPending}
+                  onClick={handleSaveFastEdits}
+                  className="min-h-[34px] rounded-full bg-[#0F766E] px-3 text-[11px] font-extrabold text-white disabled:opacity-50 cursor-pointer"
+                >
+                  {batchSaveDraftMutation.isPending
+                    ? 'Saving...'
+                    : `Save (${Object.keys(pendingFastEdits).length})`}
+                </button>
+              </div>
+            ) : (
+              <span className="text-[11px] font-bold text-[#047857]">
+                {upsertMutation.isPending ||
+                deleteMutation.isPending ||
+                batchSaveDraftMutation.isPending
+                  ? 'Saving...'
+                  : 'Saved ✓'}
+              </span>
+            )}
+          </div>
+        </div>
+      ) : null}
+
+      {/* Mobile Owner More Actions Bottom Sheet */}
+      {isMobileViewport && isOwner && isMobileActionsOpen ? (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Roster actions"
+          className="fixed inset-0 z-[60] flex items-end justify-center bg-black/45 backdrop-blur-[2px] lg:hidden"
+          onClick={() => setIsMobileActionsOpen(false)}
+        >
+          <div
+            className="w-full max-w-lg rounded-t-[24px] bg-white p-4 pb-[calc(20px+env(safe-area-inset-bottom))] shadow-2xl space-y-3"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-2 border-b border-[#EFECE6] pb-2.5">
+              <div className="min-w-0">
+                <div className="text-[10px] font-extrabold uppercase tracking-[0.06em] text-[#0F766E]">
+                  Owner Actions
+                </div>
+                <h2 className="truncate text-sm font-extrabold text-[#18181B]">
+                  Roster Actions · {periodLabel}
+                </h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close roster actions"
+                onClick={() => setIsMobileActionsOpen(false)}
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#E7E5E4] bg-[#FAF8F5] text-[#57534E] cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {isEnforced ? (
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-extrabold uppercase tracking-[0.05em] text-[#78716C]">
+                  Lifecycle View
+                </div>
+                <div className="grid grid-cols-1 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('current');
+                      setIsMobileActionsOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center justify-between rounded-2xl border px-3.5 text-xs font-extrabold cursor-pointer ${
+                      viewMode === 'current'
+                        ? 'border-[#18181B] bg-[#18181B] text-white'
+                        : 'border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B]'
+                    }`}
+                  >
+                    <span>⚡ Current Active</span>
+                    {viewMode === 'current' ? <span>Active</span> : null}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('planned');
+                      setIsMobileActionsOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center justify-between rounded-2xl border px-3.5 text-xs font-extrabold cursor-pointer ${
+                      viewMode === 'planned'
+                        ? 'border-[#18181B] bg-[#18181B] text-white'
+                        : 'border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B]'
+                    }`}
+                  >
+                    <span>🔒 Original Planned</span>
+                    {viewMode === 'planned' ? <span>Active</span> : null}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setViewMode('changes');
+                      setIsMobileActionsOpen(false);
+                    }}
+                    className={`flex min-h-[42px] items-center justify-between rounded-2xl border px-3.5 text-xs font-extrabold cursor-pointer ${
+                      viewMode === 'changes'
+                        ? 'border-[#18181B] bg-[#18181B] text-white'
+                        : 'border-[#E7E5E4] bg-[#FAF8F5] text-[#18181B]'
+                    }`}
+                  >
+                    <span>📜 Changes &amp; Audit ({amendmentEvents.length})</span>
+                    {viewMode === 'changes' ? <span>Active</span> : null}
+                  </button>
+                </div>
+              </div>
+            ) : null}
+
+            <div className="space-y-1.5">
+              <div className="text-[10px] font-extrabold uppercase tracking-[0.05em] text-[#78716C]">
+                Operations
+              </div>
+              <div className="space-y-1.5">
+                {canExportRoster ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileActionsOpen(false);
+                      setIsPdfExportModalOpen(true);
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl border border-[#E7E5E4] bg-white px-3.5 text-left text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5] cursor-pointer"
+                  >
+                    <span>📄</span>
+                    <span>Export PDF</span>
+                  </button>
+                ) : null}
+
+                {isEnforced && !isLegacyReadOnly ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileActionsOpen(false);
+                      setIsBroadcastTelegramOpen(true);
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl border border-[#99F6E4] bg-[#F0FDFA] px-3.5 text-left text-xs font-extrabold text-[#0F766E] cursor-pointer"
+                  >
+                    <span>📣</span>
+                    <span>Broadcast Telegram</span>
+                  </button>
+                ) : null}
+
+                {!isLegacyReadOnly && isEnforced ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileActionsOpen(false);
+                      setIsCloseModalOpen(true);
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl border border-[#E7E5E4] bg-white px-3.5 text-left text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5] cursor-pointer"
+                  >
+                    <CheckCircle2 className="h-4 w-4 text-[#0F766E]" />
+                    <span>Close Period</span>
+                  </button>
+                ) : null}
+
+                {!isLegacyReadOnly && isClosed ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsMobileActionsOpen(false);
+                      setIsCloseModalOpen(true);
+                    }}
+                    className="flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl border border-[#E7E5E4] bg-white px-3.5 text-left text-xs font-extrabold text-[#18181B] hover:bg-[#FAF8F5] cursor-pointer"
+                  >
+                    <Unlock className="h-4 w-4 text-[#0F766E]" />
+                    <span>Reopen Period</span>
+                  </button>
+                ) : null}
+
+                <button
+                  type="button"
+                  disabled={isRefreshing}
+                  onClick={() => {
+                    setIsMobileActionsOpen(false);
+                    void handleRefreshRoster();
+                  }}
+                  className="flex min-h-[44px] w-full items-center gap-2.5 rounded-2xl border border-[#E7E5E4] bg-white px-3.5 text-left text-xs font-extrabold text-[#57534E] hover:bg-[#FAF8F5] disabled:opacity-50 cursor-pointer"
+                >
+                  <RefreshCw
+                    className={`h-4 w-4 text-[#0F766E] ${isRefreshing ? 'animate-spin' : ''}`}
+                  />
+                  <span>Refresh Latest Data</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {/* Mobile Rotated Landscape Roster Overlay — Fits full rotated screen width with zero horizontal scroll */}
       {isRotatedOverlayOpen ? (
