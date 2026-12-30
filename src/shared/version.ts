@@ -3,7 +3,7 @@ declare const __APP_COMMIT_SHA__: string | undefined;
 declare const __APP_BUILD_TIME__: string | undefined;
 
 export const APP_VERSION =
-  typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '2.2.0';
+  typeof __APP_VERSION__ !== 'undefined' && __APP_VERSION__ ? __APP_VERSION__ : '2.3.0';
 
 export const APP_COMMIT_SHA =
   typeof __APP_COMMIT_SHA__ !== 'undefined' && __APP_COMMIT_SHA__ ? __APP_COMMIT_SHA__ : 'dev';
